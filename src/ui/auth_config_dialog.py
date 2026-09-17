@@ -27,7 +27,7 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
     users_list = ft.Column(
         spacing=2, scroll=ft.ScrollMode.AUTO, height=140,
         controls=[
-            ft.Text(f"{email}  (admin)" if email.strip().lower() in admins else email, size=13)
+            ft.Text(f"{email}  (admin)" if email.strip().lower() in admins else email, size=13, selectable=True)
             for email in auth_config.authorized_users
         ],
     )
@@ -45,8 +45,8 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
         client_secret_field.value = ""
         page.show_dialog(
             ft.AlertDialog(
-                title=ft.Text("Guardado"),
-                content=ft.Text("Credenciales del tenant actualizadas."),
+                title=ft.Text("Guardado", selectable=True),
+                content=ft.Text("Credenciales del tenant actualizadas.", selectable=True),
                 actions=[ft.TextButton("Aceptar", on_click=lambda e: page.pop_dialog())],
             )
         )
@@ -57,7 +57,7 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
 
     dialog = ft.AlertDialog(
         modal=True,
-        title=ft.Text("Gestionar autenticación"),
+        title=ft.Text("Gestionar autenticación", selectable=True),
         content=ft.Container(
             width=400,
             content=ft.Column(
@@ -66,7 +66,7 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
                 scroll=ft.ScrollMode.AUTO,
                 height=520,
                 controls=[
-                    ft.Text("Credenciales del tenant (Azure AD)", size=12, weight=ft.FontWeight.W_600),
+                    ft.Text("Credenciales del tenant (Azure AD)", size=12, weight=ft.FontWeight.W_600, selectable=True),
                     tenant_id_field,
                     client_id_field,
                     client_secret_field,
@@ -76,7 +76,7 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
                     ft.Divider(),
                     ft.Text(
                         "Correos autorizados (fijo por el momento, no editable desde la app)",
-                        size=12, weight=ft.FontWeight.W_600,
+                        size=12, weight=ft.FontWeight.W_600, selectable=True,
                     ),
                     users_list,
                 ],

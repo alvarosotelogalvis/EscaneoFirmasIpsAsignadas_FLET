@@ -8,13 +8,13 @@ from src import theme
 def section_card(page: ft.Page, title: str, icon: str, content: ft.Control, subtitle: str | None = None) -> ft.Container:
     header_items = [
         ft.Icon(icon, color=theme.PRIMARY, size=20),
-        ft.Text(title, size=16, weight=ft.FontWeight.W_600),
+        ft.Text(title, size=16, weight=ft.FontWeight.W_600, selectable=True),
     ]
     header = ft.Row(header_items, spacing=4)
 
     children = [header]
     if subtitle:
-        children.append(ft.Text(subtitle, size=12, color=theme.muted_color(page)))
+        children.append(ft.Text(subtitle, size=12, color=theme.muted_color(page), selectable=True))
     children.append(content)
 
     return ft.Container(
@@ -40,8 +40,8 @@ def stat_tile(label: str, value: str, icon: str, color: str) -> ft.Container:
                 ft.Column(
                     spacing=0,
                     controls=[
-                        ft.Text(value, size=18, weight=ft.FontWeight.BOLD),
-                        ft.Text(label, size=11, color=theme.MUTED_LIGHT),
+                        ft.Text(value, size=18, weight=ft.FontWeight.BOLD, selectable=True),
+                        ft.Text(label, size=11, color=theme.MUTED_LIGHT, selectable=True),
                     ],
                 ),
             ],
@@ -61,7 +61,7 @@ def role_chip(is_admin: bool) -> ft.Container:
             spacing=3,
             controls=[
                 ft.Icon(icon, size=14, color=color),
-                ft.Text(label, size=12, weight=ft.FontWeight.W_600, color=color),
+                ft.Text(label, size=12, weight=ft.FontWeight.W_600, color=color, selectable=True),
             ],
         ),
         bgcolor=ft.Colors.with_opacity(0.12, color),
@@ -85,6 +85,7 @@ def side_menu() -> ft.Container:
                         size=13,
                         weight=ft.FontWeight.W_600 if active else ft.FontWeight.W_400,
                         color=color,
+                        selectable=True,
                     ),
                 ],
             ),
@@ -110,7 +111,7 @@ def side_menu() -> ft.Container:
 
 def step_badge(number: int, active: bool) -> ft.Container:
     return ft.Container(
-        content=ft.Text(str(number), size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE),
+        content=ft.Text(str(number), size=13, weight=ft.FontWeight.BOLD, color=ft.Colors.WHITE, selectable=True),
         width=26,
         height=26,
         border_radius=13,

@@ -19,7 +19,7 @@ def open_clients_dialog(page: ft.Page, store: ClientStore, on_change) -> None:
                 ft.Row(
                     alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                     controls=[
-                        ft.Text(f"{client.name}  ·  {client.region}", size=13),
+                        ft.Text(f"{client.name}  ·  {client.region}", size=13, selectable=True),
                         ft.IconButton(
                             icon=ft.Icons.DELETE_OUTLINE,
                             icon_size=18,
@@ -36,8 +36,8 @@ def open_clients_dialog(page: ft.Page, store: ClientStore, on_change) -> None:
         if not name_field.value or not api_key_field.value:
             page.show_dialog(
                 ft.AlertDialog(
-                    title=ft.Text("Aviso"),
-                    content=ft.Text("Nombre y API key son obligatorios."),
+                    title=ft.Text("Aviso", selectable=True),
+                    content=ft.Text("Nombre y API key son obligatorios.", selectable=True),
                     actions=[ft.TextButton("Aceptar", on_click=lambda e: page.pop_dialog())],
                 )
             )
@@ -60,17 +60,17 @@ def open_clients_dialog(page: ft.Page, store: ClientStore, on_change) -> None:
 
     dialog = ft.AlertDialog(
         modal=True,
-        title=ft.Text("Gestionar clientes"),
+        title=ft.Text("Gestionar clientes", selectable=True),
         content=ft.Container(
             width=380,
             content=ft.Column(
                 spacing=7,
                 tight=True,
                 controls=[
-                    ft.Text("Clientes configurados", size=12, weight=ft.FontWeight.W_600),
+                    ft.Text("Clientes configurados", size=12, weight=ft.FontWeight.W_600, selectable=True),
                     list_column,
                     ft.Divider(),
-                    ft.Text("Agregar / actualizar cliente", size=12, weight=ft.FontWeight.W_600),
+                    ft.Text("Agregar / actualizar cliente", size=12, weight=ft.FontWeight.W_600, selectable=True),
                     name_field,
                     api_key_field,
                     region_field,

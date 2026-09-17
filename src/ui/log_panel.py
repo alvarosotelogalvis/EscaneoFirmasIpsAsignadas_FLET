@@ -30,7 +30,7 @@ class LogPanel:
             ft.Row(
                 spacing=4,
                 controls=[
-                    ft.Text(timestamp, size=11, color=theme.MUTED_LIGHT, font_family="Consolas"),
+                    ft.Text(timestamp, size=11, color=theme.MUTED_LIGHT, font_family="Consolas", selectable=True),
                     ft.Icon(icon, size=16, color=color),
                     ft.Text(message, size=12, expand=True, selectable=True),
                 ],

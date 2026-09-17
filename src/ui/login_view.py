@@ -36,21 +36,21 @@ class LoginView:
         self.resend_button = ft.TextButton("Reenviar código", on_click=self._on_resend_code, disabled=True)
         self.change_email_button = ft.TextButton("Cambiar correo", on_click=self._on_change_email)
         self.progress = ft.ProgressRing(width=16, height=16, stroke_width=2, visible=False)
-        self.error_text = ft.Text("", size=12, color=theme.ERROR)
-        self.countdown_text = ft.Text("", size=12, color=theme.MUTED_LIGHT)
+        self.error_text = ft.Text("", size=12, color=theme.ERROR, selectable=True)
+        self.countdown_text = ft.Text("", size=12, color=theme.MUTED_LIGHT, selectable=True)
 
         self.step_1 = ft.Column(
             spacing=7,
             controls=[
                 ft.Text(
                     "Ingresa tu correo corporativo para recibir un código de acceso de un solo uso.",
-                    size=12, color=theme.MUTED_LIGHT,
+                    size=12, color=theme.MUTED_LIGHT, selectable=True,
                 ),
                 self.email_field,
                 ft.Row(spacing=5, controls=[self.send_button, self.progress]),
             ],
         )
-        self.step2_hint = ft.Text("", size=12, color=theme.MUTED_LIGHT)
+        self.step2_hint = ft.Text("", size=12, color=theme.MUTED_LIGHT, selectable=True)
         self.step_2 = ft.Column(
             spacing=7,
             visible=False,

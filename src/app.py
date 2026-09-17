@@ -76,7 +76,7 @@ class AppController:
         )
 
         self.progress = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
-        self.status_text = ft.Text("Selecciona un cliente para comenzar.", size=12, italic=True)
+        self.status_text = ft.Text("Selecciona un cliente para comenzar.", size=12, italic=True, selectable=True)
         self.cancel_button = ft.TextButton(
             "Cancelar",
             icon=ft.Icons.CANCEL_OUTLINED,
@@ -132,8 +132,11 @@ class AppController:
                             ft.Column(
                                 spacing=0,
                                 controls=[
-                                    ft.Text("Gestor de Firmas IPS", size=18, weight=ft.FontWeight.BOLD),
-                                    ft.Text("Auditoría de reglas de Intrusion Prevention por cliente", size=11, color=theme.MUTED_LIGHT),
+                                    ft.Text("Gestor de Firmas IPS", size=18, weight=ft.FontWeight.BOLD, selectable=True),
+                                    ft.Text(
+                                        "Auditoría de reglas de Intrusion Prevention por cliente",
+                                        size=11, color=theme.MUTED_LIGHT, selectable=True,
+                                    ),
                                 ],
                             ),
                         ],
@@ -191,7 +194,8 @@ class AppController:
                             self.btn_rules,
                             self.btn_groups,
                             self.btn_report,
-                            ft.Row(spacing=5, controls=[self.btn_recommendations, self.resume_field]),
+                            self.btn_recommendations,
+                            self.resume_field,
                         ],
                     ),
                     ft.Row(spacing=5, controls=[self.progress, self.status_text, self.cancel_button]),
@@ -216,7 +220,10 @@ class AppController:
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
-                    ft.Text("© Interlan · Trend Micro Cloud One Workload Security", size=11, color=theme.MUTED_LIGHT),
+                    ft.Text(
+                        "© Interlan · Trend Micro Cloud One Workload Security",
+                        size=11, color=theme.MUTED_LIGHT, selectable=True,
+                    ),
                     ft.TextButton("Abrir carpeta de reportes", icon=ft.Icons.FOLDER_OPEN_OUTLINED, on_click=self._open_output_folder),
                 ],
             ),
@@ -238,12 +245,18 @@ class AppController:
                                 col={"xs": 12, "md": 3},
                             ),
                             ft.Container(
-                                ft.Column(spacing=9, controls=[process_card]),
+                                ft.Row(
+                                    spacing=9,
+                                    vertical_alignment=ft.CrossAxisAlignment.START,
+                                    controls=[
+                                        ft.Container(process_card, expand=9),
+                                        ft.Container(activity_card, expand=11),
+                                    ],
+                                ),
                                 col={"xs": 12, "md": 9},
                             ),
                         ],
                     ),
-                    activity_card,
                 ],
             ),
         )
@@ -263,8 +276,8 @@ class AppController:
 
     def _notify(self, message: str):
         dialog = ft.AlertDialog(
-            title=ft.Text("Aviso"),
-            content=ft.Text(message),
+            title=ft.Text("Aviso", selectable=True),
+            content=ft.Text(message, selectable=True),
             actions=[ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
         )
         self.page.show_dialog(dialog)
@@ -617,7 +630,7 @@ def main(page: ft.Page) -> None:
                 content=ft.Text(
                     "Falta configurar config/auth_config.json (ver config/auth_config.example.json). "
                     "Contacta al administrador.",
-                    size=14, color=theme.ERROR, text_align=ft.TextAlign.CENTER,
+                    size=14, color=theme.ERROR, text_align=ft.TextAlign.CENTER, selectable=True,
                 ),
             )
         )
