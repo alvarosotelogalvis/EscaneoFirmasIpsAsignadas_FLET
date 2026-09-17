@@ -1,0 +1,6 @@
+flet==0.85.3
+flet-desktop==0.85.3
+requests==2.32.3
+openpyxl==3.1.5
+msal==1.37.0
+pywin32==312

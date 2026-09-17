@@ -1,0 +1,148 @@
+"""Generación de reportes Excel a partir de los datos descargados de Trend Micro."""
+
+from datetime import datetime
+
+import openpyxl
+
+COMPUTERS_REPORT_HEADERS = [
+    "ID", "Host Name", "Last IP Used", "Platform", "groupID", "Grupo (Filial)",
+    "Agent Version", "Agent Status", "Agent Status Messages",
+    "Rule ID", "Identifier", "Name", "Description", "Priority",
+    "Severity", "Rule Mode", "Type", "CVSSScore", "CVE",
+]
+
+GROUPS_REPORT_HEADERS = ["ID", "name", "description", "type", "parentGroupID"]
+
+RECOMMENDATIONS_REPORT_HEADERS = [
+    "ID", "Host Name", "Last IP Used", "Platform", "groupID", "Grupo (Filial)",
+    "Agent Version", "Agent Status", "Agent Status Messages",
+    "Recommended_RuleIDs", "Recommended_RuleIdent",
+    "Unassigned_RuleIDs", "Unassigned_RuleIdent",
+]
+
+
+def _rule_row(rule: dict) -> list:
+    detect_only = rule.get("detectOnly", False)
+    rule_mode = "Detect" if detect_only else "Prevent"
+    return [
+        rule.get("ID", ""),
+        rule.get("identifier", ""),
+        rule.get("name", ""),
+        rule.get("description", ""),
+        rule.get("priority", ""),
+        rule.get("severity", ""),
+        rule_mode,
+        rule.get("type", ""),
+        rule.get("CVSSScore", ""),
+        ", ".join(rule.get("CVE", [])),
+    ]
+
+
+def build_signatures_report(computers: list, rules: dict, output_path, groups: dict | None = None) -> dict:
+    """Cruza computers con sus reglas IPS asignadas y genera el Excel final.
+
+    `groups` es opcional: diccionario {group_id: group_name} para resolver el nombre de la filial.
+    Devuelve estadísticas del reporte generado (equipos, filas, equipos sin reglas).
+    """
+    groups = groups or {}
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Computers and Rules"
+    ws.append(COMPUTERS_REPORT_HEADERS)
+
+    computers_without_rules = 0
+    total_rows = 0
+
+    for computer in computers:
+        group_id = computer.get("groupID", "")
+        base = [
+            computer.get("ID", ""),
+            computer.get("hostName", ""),
+            computer.get("lastIPUsed", ""),
+            computer.get("platform", ""),
+            group_id,
+            groups.get(group_id, ""),
+            computer.get("agentVersion", ""),
+            computer.get("computerStatus", {}).get("agentStatus", ""),
+            ", ".join(computer.get("computerStatus", {}).get("agentStatusMessages", [])),
+        ]
+
+        rule_ids = computer.get("intrusionPrevention", {}).get("ruleIDs", [])
+
+        if not rule_ids:
+            computers_without_rules += 1
+            ws.append(base + ["", "", "", "", "", "", "", "", "", ""])
+            total_rows += 1
+            continue
+
+        for rule_id in rule_ids:
+            rule = rules.get(str(rule_id), rules.get(rule_id, {}))
+            ws.append(base + [rule_id] + _rule_row(rule))
+            total_rows += 1
+
+    wb.save(output_path)
+
+    return {
+        "total_computers": len(computers),
+        "computers_without_rules": computers_without_rules,
+        "total_rows": total_rows,
+    }
+
+
+def build_groups_report(groups: list, output_path) -> int:
+    """Exporta los grupos/filiales a Excel. Devuelve la cantidad exportada."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Grupos-Filiales"
+    ws.append(GROUPS_REPORT_HEADERS)
+
+    for group in groups:
+        ws.append([
+            group.get("ID", ""),
+            group.get("name", ""),
+            group.get("description", ""),
+            group.get("type", ""),
+            group.get("parentGroupID", ""),
+        ])
+
+    wb.save(output_path)
+    return len(groups)
+
+
+def build_recommendations_report(rows: list, output_path, groups: dict | None = None) -> dict:
+    """Exporta a Excel las reglas IPS recomendadas para asignar/desasignar por equipo.
+
+    `rows` viene de `scan_recommendations` (una fila por equipo ya resuelta contra el
+    catálogo de reglas). `groups` es opcional: {group_id: group_name} para la filial.
+    """
+    groups = groups or {}
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Recomendaciones IPS"
+    ws.append(RECOMMENDATIONS_REPORT_HEADERS)
+
+    for row in rows:
+        group_id = row.get("groupID", "")
+        ws.append([
+            row.get("ID", ""),
+            row.get("Host Name", ""),
+            row.get("Last IP Used", ""),
+            row.get("Platform", ""),
+            group_id,
+            groups.get(group_id, ""),
+            row.get("Agent Version", ""),
+            row.get("Agent Status", ""),
+            row.get("Agent Status Messages", ""),
+            ", ".join(map(str, row.get("Recommended_RuleIDs", []))),
+            ", ".join(row.get("Recommended_RuleIdent", [])),
+            ", ".join(map(str, row.get("Unassigned_RuleIDs", []))),
+            ", ".join(row.get("Unassigned_RuleIdent", [])),
+        ])
+
+    wb.save(output_path)
+    return {"total_rows": len(rows)}
+
+
+def timestamped_filename(prefix: str, extension: str = "xlsx") -> str:
+    timestamp = datetime.now().strftime("%Y%m%d_%H-%M-%S")
+    return f"{prefix}_{timestamp}.{extension}"

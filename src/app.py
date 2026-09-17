@@ -1,0 +1,566 @@
+"""Controlador principal de la aplicación: arma la UI y conecta las acciones con los servicios."""
+
+import asyncio
+import json
+import os
+
+import flet as ft
+
+from src import theme
+from src.auth_config import AuthConfig
+from src.config import ClientStore
+from src.services.recommendations_scanner import scan_recommendations
+from src.services.report_builder import (
+    build_groups_report,
+    build_recommendations_report,
+    build_signatures_report,
+    timestamped_filename,
+)
+from src.services.trendmicro_api import TrendMicroApiError, TrendMicroClient
+from src.ui.auth_config_dialog import open_auth_config_dialog
+from src.ui.clients_dialog import open_clients_dialog
+from src.ui.components import role_chip, section_card, side_menu, stat_tile
+from src.ui.log_panel import LogPanel
+from src.ui.login_view import LoginView
+from src.utils.paths import (
+    assets_dir,
+    groups_cache_file,
+    output_dir,
+    recommendations_cache_file,
+    rules_cache_file,
+)
+
+
+class AppController:
+    def __init__(self, page: ft.Page, auth_config: AuthConfig, current_user_email: str):
+        self.page = page
+        self.auth_config = auth_config
+        self.is_admin = auth_config.is_admin(current_user_email)
+        self.store = ClientStore.load()
+        self.selected_client_name: str | None = None
+        self.rules_cache: dict | None = None
+        self.groups_cache: dict | None = None
+        self.recommendations_cache: dict | None = None
+        self.last_report_path = None
+
+        self.log_panel = LogPanel()
+
+        self.client_dropdown = ft.Dropdown(
+            label="Cliente",
+            options=[ft.dropdown.Option(key=name, text=name) for name in self.store.names()],
+            width=280,
+            on_select=self._on_client_change,
+        )
+
+        self.btn_rules = ft.FilledButton(
+            "1. Actualizar reglas IPS", icon=ft.Icons.SYNC, on_click=self._on_generate_rules, width=260
+        )
+        self.btn_groups = ft.OutlinedButton(
+            "2. Actualizar grupos / filiales (opcional)", icon=ft.Icons.ACCOUNT_TREE_OUTLINED,
+            on_click=self._on_generate_groups, width=260,
+        )
+        self.btn_report = ft.FilledButton(
+            "3. Generar reporte de firmas", icon=ft.Icons.DESCRIPTION_OUTLINED,
+            on_click=self._on_generate_report, width=260, disabled=True,
+        )
+        self.btn_recommendations = ft.FilledButton(
+            "4. Generar reporte de recomendaciones", icon=ft.Icons.RECOMMEND_OUTLINED,
+            on_click=self._on_generate_recommendations, width=260, disabled=True,
+        )
+        self.resume_field = ft.TextField(
+            label="Reanudar desde posición", value="0", width=260,
+            tooltip="Si el escaneo de recomendaciones se interrumpe, aquí queda la posición para continuar.",
+        )
+
+        self.progress = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
+        self.status_text = ft.Text("Selecciona un cliente para comenzar.", size=12, italic=True)
+
+        self.theme_toggle = ft.IconButton(
+            icon=ft.Icons.DARK_MODE_OUTLINED, tooltip="Cambiar tema", on_click=self._toggle_theme
+        )
+        self.auth_settings_button = ft.OutlinedButton(
+            "Gestionar autenticación",
+            icon=ft.Icons.ADMIN_PANEL_SETTINGS_OUTLINED,
+            tooltip=(
+                "Actualizar credenciales del tenant y lista de correos autorizados"
+                if self.is_admin
+                else "Requiere rol de administrador"
+            ),
+            disabled=not self.is_admin,
+            on_click=self._open_auth_settings,
+        )
+        self.clients_button = ft.OutlinedButton(
+            "Gestionar clientes",
+            icon=ft.Icons.MANAGE_ACCOUNTS_OUTLINED,
+            tooltip=None if self.is_admin else "Requiere rol de administrador",
+            disabled=not self.is_admin,
+            on_click=self._open_clients,
+        )
+
+    # ------------------------------------------------------------------ UI
+
+    def build(self) -> ft.Control:
+        self.page.theme_mode = ft.ThemeMode.LIGHT
+        self.page.theme = theme.build_theme()
+        self.page.dark_theme = theme.build_dark_theme()
+        self.page.bgcolor = theme.SURFACE_LIGHT
+        self.page.padding = 0
+        self.page.title = "Gestor de Firmas IPS"
+
+        header = ft.Container(
+            padding=ft.Padding.symmetric(horizontal=28, vertical=16),
+            bgcolor=theme.card_bg(self.page),
+            border=ft.Border.only(bottom=ft.BorderSide(1, theme.border(self.page))),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Row(
+                        spacing=14,
+                        controls=[
+                            ft.Image(src=str(assets_dir() / "logo1.png"), height=40, fit=ft.BoxFit.CONTAIN),
+                            ft.VerticalDivider(width=1),
+                            ft.Column(
+                                spacing=0,
+                                controls=[
+                                    ft.Text("Gestor de Firmas IPS", size=18, weight=ft.FontWeight.BOLD),
+                                    ft.Text("Auditoría de reglas de Intrusion Prevention por cliente", size=11, color=theme.MUTED_LIGHT),
+                                ],
+                            ),
+                        ],
+                    ),
+                    ft.Row(
+                        spacing=14,
+                        controls=[
+                            ft.Image(src=str(assets_dir() / "logo2.png"), height=32, fit=ft.BoxFit.CONTAIN),
+                            role_chip(self.is_admin),
+                            self.auth_settings_button,
+                            self.theme_toggle,
+                        ],
+                    ),
+                ],
+            ),
+        )
+
+        client_card = section_card(
+            self.page,
+            title="Cliente",
+            icon=ft.Icons.BUSINESS_OUTLINED,
+            subtitle="Selecciona el cliente sobre el que quieres trabajar.",
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    self.client_dropdown,
+                    self.clients_button,
+                ],
+            ),
+        )
+
+        stats_row = ft.Row(
+            spacing=14,
+            controls=[
+                stat_tile("Reglas en caché", "0", ft.Icons.SHIELD_OUTLINED, theme.PRIMARY),
+                stat_tile("Grupos / filiales", "0", ft.Icons.ACCOUNT_TREE_OUTLINED, theme.ACCENT),
+                stat_tile("Último reporte", "—", ft.Icons.INSERT_DRIVE_FILE_OUTLINED, theme.SUCCESS),
+            ],
+        )
+        self._stats_row = stats_row
+
+        process_card = section_card(
+            self.page,
+            title="Proceso",
+            icon=ft.Icons.PLAY_CIRCLE_OUTLINE,
+            subtitle="Sigue los pasos en orden: primero las reglas, luego el reporte.",
+            content=ft.Column(
+                spacing=14,
+                controls=[
+                    stats_row,
+                    ft.Divider(),
+                    ft.Column(
+                        spacing=10,
+                        controls=[
+                            self.btn_rules,
+                            self.btn_groups,
+                            self.btn_report,
+                            ft.Row(spacing=10, controls=[self.btn_recommendations, self.resume_field]),
+                        ],
+                    ),
+                    ft.Row(spacing=10, controls=[self.progress, self.status_text]),
+                ],
+            ),
+        )
+
+        activity_card = section_card(
+            self.page,
+            title="Actividad",
+            icon=ft.Icons.TERMINAL,
+            content=ft.Container(
+                content=self.log_panel.control,
+                bgcolor=theme.SURFACE_LIGHT,
+                border_radius=10,
+                padding=10,
+            ),
+        )
+
+        footer = ft.Container(
+            padding=ft.Padding.symmetric(horizontal=28, vertical=10),
+            content=ft.Row(
+                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                controls=[
+                    ft.Text("© Interlan · Trend Micro Cloud One Workload Security", size=11, color=theme.MUTED_LIGHT),
+                    ft.TextButton("Abrir carpeta de reportes", icon=ft.Icons.FOLDER_OPEN_OUTLINED, on_click=self._open_output_folder),
+                ],
+            ),
+        )
+
+        body = ft.Container(
+            expand=True,
+            padding=28,
+            content=ft.Column(
+                spacing=18,
+                scroll=ft.ScrollMode.AUTO,
+                controls=[
+                    ft.ResponsiveRow(
+                        spacing=18,
+                        run_spacing=18,
+                        controls=[
+                            ft.Container(side_menu(), col={"xs": 12, "md": 3}),
+                            ft.Container(
+                                ft.Column(spacing=18, controls=[client_card, process_card]),
+                                col={"xs": 12, "md": 9},
+                            ),
+                        ],
+                    ),
+                    activity_card,
+                ],
+            ),
+        )
+
+        self.log_panel.log("Aplicación iniciada.", "info")
+        if not self.store.clients:
+            self.log_panel.log("No hay clientes configurados. Usa 'Gestionar clientes' para agregar uno.", "warning")
+
+        return ft.Column(expand=True, spacing=0, controls=[header, body, footer])
+
+    # ------------------------------------------------------------ helpers
+
+    def _current_client(self):
+        if not self.selected_client_name:
+            return None
+        return self.store.get(self.selected_client_name)
+
+    def _notify(self, message: str):
+        dialog = ft.AlertDialog(
+            title=ft.Text("Aviso"),
+            content=ft.Text(message),
+            actions=[ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dialog)
+
+    def _set_busy(self, busy: bool, status: str = ""):
+        self.progress.visible = busy
+        if status:
+            self.status_text.value = status
+        self.btn_rules.disabled = busy
+        self.btn_groups.disabled = busy
+        self.btn_report.disabled = busy or self.rules_cache is None
+        self.btn_recommendations.disabled = busy or self.rules_cache is None
+        self.resume_field.disabled = busy
+        self.page.update()
+
+    def _refresh_stats(self):
+        rules_count = len(self.rules_cache) if self.rules_cache else 0
+        groups_count = len(self.groups_cache) if self.groups_cache else 0
+        report_name = self.last_report_path.name if self.last_report_path else "—"
+        self._stats_row.controls = [
+            stat_tile("Reglas en caché", str(rules_count), ft.Icons.SHIELD_OUTLINED, theme.PRIMARY),
+            stat_tile("Grupos / filiales", str(groups_count), ft.Icons.ACCOUNT_TREE_OUTLINED, theme.ACCENT),
+            stat_tile("Último reporte", report_name, ft.Icons.INSERT_DRIVE_FILE_OUTLINED, theme.SUCCESS),
+        ]
+        self.page.update()
+
+    def _try_load_caches(self):
+        client = self._current_client()
+        if not client:
+            self.rules_cache = None
+            self.groups_cache = None
+            self.recommendations_cache = None
+            self.resume_field.value = "0"
+            return
+        rules_path = rules_cache_file(client.name)
+        groups_path = groups_cache_file(client.name)
+        recommendations_path = recommendations_cache_file(client.name)
+        self.rules_cache = json.loads(rules_path.read_text(encoding="utf-8")) if rules_path.exists() else None
+        self.groups_cache = json.loads(groups_path.read_text(encoding="utf-8")) if groups_path.exists() else None
+        self.recommendations_cache = (
+            json.loads(recommendations_path.read_text(encoding="utf-8")) if recommendations_path.exists() else None
+        )
+        self.resume_field.value = (
+            str(self.recommendations_cache["last_position"]) if self.recommendations_cache else "0"
+        )
+
+    # ------------------------------------------------------------ actions
+
+    def _on_client_change(self, e):
+        self.selected_client_name = self.client_dropdown.value
+        self._try_load_caches()
+        self.btn_report.disabled = self.rules_cache is None
+        self.btn_recommendations.disabled = self.rules_cache is None
+        self.log_panel.log(f"Cliente seleccionado: {self.selected_client_name}", "info")
+        self._refresh_stats()
+
+    def _open_clients(self, e):
+        def on_change():
+            self.client_dropdown.options = [ft.dropdown.Option(name) for name in self.store.names()]
+            self.page.update()
+
+        open_clients_dialog(self.page, self.store, on_change)
+
+    def _open_auth_settings(self, e):
+        open_auth_config_dialog(self.page, self.auth_config)
+
+    def _toggle_theme(self, e):
+        is_dark = self.page.theme_mode == ft.ThemeMode.DARK
+        self.page.theme_mode = ft.ThemeMode.LIGHT if is_dark else ft.ThemeMode.DARK
+        self.page.bgcolor = theme.SURFACE_DARK if not is_dark else theme.SURFACE_LIGHT
+        self.theme_toggle.icon = ft.Icons.LIGHT_MODE_OUTLINED if not is_dark else ft.Icons.DARK_MODE_OUTLINED
+        self.page.update()
+
+    def _open_output_folder(self, e):
+        os.startfile(output_dir())
+
+    def _on_generate_rules(self, e):
+        self.page.run_task(self._generate_rules_async)
+
+    async def _generate_rules_async(self):
+        client = self._current_client()
+        if not client:
+            self._notify("Debe seleccionar un cliente.")
+            return
+
+        self._set_busy(True, "Descargando reglas IPS desde Trend Micro...")
+        self.log_panel.log(f"Iniciando descarga de reglas para '{client.name}'...", "info")
+        try:
+            api = TrendMicroClient(client.api_key, client.region)
+
+            def progress_cb(count):
+                self.status_text.value = f"Reglas descargadas hasta ahora: {count}"
+                self.page.update()
+
+            rules = await asyncio.to_thread(api.fetch_intrusion_prevention_rules, progress_cb)
+            rules_cache_file(client.name).write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
+            self.rules_cache = {str(k): v for k, v in rules.items()}
+            self.log_panel.log(f"Se generaron {len(rules)} reglas para '{client.name}'.", "success")
+            self._set_busy(False, f"Reglas actualizadas: {len(rules)}")
+        except TrendMicroApiError as ex:
+            self.log_panel.log(f"Error al consultar la API: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error al actualizar las reglas.")
+        except Exception as ex:  # noqa: BLE001
+            self.log_panel.log(f"Error inesperado: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error inesperado.")
+        finally:
+            self._refresh_stats()
+
+    def _on_generate_groups(self, e):
+        self.page.run_task(self._generate_groups_async)
+
+    async def _generate_groups_async(self):
+        client = self._current_client()
+        if not client:
+            self._notify("Debe seleccionar un cliente.")
+            return
+
+        self._set_busy(True, "Descargando grupos / filiales...")
+        self.log_panel.log(f"Iniciando descarga de grupos/filiales para '{client.name}'...", "info")
+        try:
+            api = TrendMicroClient(client.api_key, client.region)
+            groups = await asyncio.to_thread(api.fetch_computer_groups)
+            groups_by_id = {g.get("ID"): g.get("name", "") for g in groups}
+            groups_cache_file(client.name).write_text(json.dumps(groups_by_id, indent=2, ensure_ascii=False), encoding="utf-8")
+            self.groups_cache = groups_by_id
+
+            output_path = output_dir() / timestamped_filename(f"Filiales_{client.name}")
+            await asyncio.to_thread(build_groups_report, groups, output_path)
+
+            self.log_panel.log(f"Se encontraron {len(groups)} grupos/filiales. Excel: {output_path.name}", "success")
+            self._set_busy(False, f"Grupos actualizados: {len(groups)}")
+        except TrendMicroApiError as ex:
+            self.log_panel.log(f"Error al consultar la API: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error al actualizar los grupos.")
+        except Exception as ex:  # noqa: BLE001
+            self.log_panel.log(f"Error inesperado: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error inesperado.")
+        finally:
+            self._refresh_stats()
+
+    def _on_generate_report(self, e):
+        self.page.run_task(self._generate_report_async)
+
+    async def _generate_report_async(self):
+        client = self._current_client()
+        if not client:
+            self._notify("Debe seleccionar un cliente.")
+            return
+        if not self.rules_cache:
+            self._notify("Debe actualizar las reglas IPS antes de generar el reporte.")
+            return
+
+        self._set_busy(True, "Descargando equipos y generando el reporte...")
+        self.log_panel.log(f"Iniciando generación de reporte para '{client.name}'...", "info")
+        try:
+            api = TrendMicroClient(client.api_key, client.region)
+            computers = await asyncio.to_thread(api.fetch_computers)
+            self.log_panel.log(f"Se obtuvieron {len(computers)} equipos.", "info")
+
+            output_path = output_dir() / timestamped_filename("ReporteFirmasIPs")
+            stats = await asyncio.to_thread(
+                build_signatures_report, computers, self.rules_cache, output_path, self.groups_cache
+            )
+
+            self.last_report_path = output_path
+            self.log_panel.log(
+                f"Reporte generado: {output_path.name} "
+                f"({stats['total_computers']} equipos, {stats['total_rows']} filas, "
+                f"{stats['computers_without_rules']} sin reglas asignadas).",
+                "success",
+            )
+            self._set_busy(False, "Reporte generado correctamente.")
+        except TrendMicroApiError as ex:
+            self.log_panel.log(f"Error al consultar la API: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error al generar el reporte.")
+        except Exception as ex:  # noqa: BLE001
+            self.log_panel.log(f"Error inesperado: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error inesperado.")
+        finally:
+            self._refresh_stats()
+
+    def _on_generate_recommendations(self, e):
+        self.page.run_task(self._generate_recommendations_async)
+
+    async def _generate_recommendations_async(self):
+        client = self._current_client()
+        if not client:
+            self._notify("Debe seleccionar un cliente.")
+            return
+        if not self.rules_cache:
+            self._notify("Debe actualizar las reglas IPS antes de generar el reporte de recomendaciones.")
+            return
+
+        try:
+            start_index = max(0, int(self.resume_field.value))
+        except (TypeError, ValueError):
+            start_index = 0
+        self.resume_field.value = str(start_index)
+
+        existing_rows = existing_missing_ids = None
+        if start_index > 0 and self.recommendations_cache:
+            existing_rows = self.recommendations_cache.get("rows", [])
+            existing_missing_ids = self.recommendations_cache.get("missing_ids", [])
+
+        cache_path = recommendations_cache_file(client.name)
+        self._set_busy(True, "Descargando equipos para el escaneo de recomendaciones...")
+        self.log_panel.log(
+            f"Iniciando escaneo de recomendaciones para '{client.name}' desde la posición {start_index}...", "info"
+        )
+        try:
+            api = TrendMicroClient(client.api_key, client.region)
+            computers = await asyncio.to_thread(api.fetch_computers)
+
+            if start_index > 0 and self.recommendations_cache:
+                cached_total = self.recommendations_cache.get("total_computers")
+                if cached_total is not None and cached_total != len(computers):
+                    self.log_panel.log(
+                        f"Aviso: la cantidad de equipos cambió desde el último escaneo "
+                        f"({cached_total} -> {len(computers)}). La posición de reanudo podría no "
+                        "corresponder exactamente al mismo equipo.",
+                        "warning",
+                    )
+
+            def progress_cb(position, total, missing_count):
+                self.resume_field.value = str(position)
+                self.status_text.value = f"Recomendaciones: {position}/{total} equipos (fallidos: {missing_count})"
+                self.log_panel.log(
+                    f"Progreso recomendaciones: {position}/{total} equipos revisados, {missing_count} fallidos.",
+                    "info",
+                )
+                self.page.update()
+
+            result = await asyncio.to_thread(
+                scan_recommendations,
+                api,
+                computers,
+                self.rules_cache,
+                cache_path,
+                start_index,
+                existing_rows,
+                existing_missing_ids,
+                50,
+                progress_cb,
+            )
+
+            output_path = output_dir() / timestamped_filename(f"ReporteRecomendaciones_{client.name}")
+            stats = await asyncio.to_thread(build_recommendations_report, result["rows"], output_path, self.groups_cache)
+
+            self.last_report_path = output_path
+            cache_path.unlink(missing_ok=True)
+            self._try_load_caches()
+
+            self.log_panel.log(
+                f"Reporte de recomendaciones generado: {output_path.name} "
+                f"({stats['total_rows']} equipos, {len(result['missing_ids'])} fallidos).",
+                "success",
+            )
+            self._set_busy(False, "Reporte de recomendaciones generado correctamente.")
+        except TrendMicroApiError as ex:
+            self.log_panel.log(f"Error al consultar la API: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error al generar el reporte de recomendaciones.")
+        except Exception as ex:  # noqa: BLE001
+            self._try_load_caches()
+            self.log_panel.log(
+                f"El escaneo de recomendaciones se interrumpió: {ex}. "
+                f"Posición para reanudar: {self.resume_field.value}.",
+                "warning",
+            )
+            self._set_busy(False, "El escaneo de recomendaciones se interrumpió.")
+        finally:
+            self._refresh_stats()
+
+
+def main(page: ft.Page) -> None:
+    page.title = "Gestor de Firmas IPS"
+    page.theme_mode = ft.ThemeMode.LIGHT
+    page.theme = theme.build_theme()
+    page.dark_theme = theme.build_dark_theme()
+    page.bgcolor = theme.SURFACE_LIGHT
+    page.padding = 0
+
+    page.window.width = 460
+    page.window.height = 640
+    page.window.center()
+
+    auth_config = AuthConfig.load()
+
+    def show_app(user_email: str):
+        page.controls.clear()
+        page.window.maximized = True
+        page.window.update()
+        controller = AppController(page, auth_config, user_email)
+        page.add(controller.build())
+        controller.log_panel.mounted = True
+        page.update()
+
+    if auth_config is None:
+        page.add(
+            ft.Container(
+                expand=True,
+                alignment=ft.alignment.Alignment.CENTER,
+                content=ft.Text(
+                    "Falta configurar config/auth_config.json (ver config/auth_config.example.json). "
+                    "Contacta al administrador.",
+                    size=14, color=theme.ERROR, text_align=ft.TextAlign.CENTER,
+                ),
+            )
+        )
+        return
+
+    login_view = LoginView(page, auth_config)
+    page.add(login_view.build(on_success=show_app))

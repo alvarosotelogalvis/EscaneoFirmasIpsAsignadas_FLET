@@ -1,0 +1,14 @@
+{
+  "tenant_id": "TENANT-ID-AZURE",
+  "client_id": "CLIENT-ID-APP-REGISTRATION",
+  "client_secret": "CLIENT-SECRET",
+  "sender_email": "notificaciones@interlan.com.co",
+  "allowed_domain": "interlan.com.co",
+  "authorized_users": [
+    "usuario1@interlan.com.co",
+    "usuario2@interlan.com.co"
+  ],
+  "admin_users": [
+    "usuario1@interlan.com.co"
+  ]
+}

@@ -1,0 +1,21 @@
+# Secretos y datos locales - nunca se versionan
+config/clients.json
+config/auth_config.json
+cache/
+output/
+
+# Scripts legacy de referencia (no forman parte de la app; contienen API keys
+# reales hardcodeadas de Trend Micro Cloud One - ver CLAUDE.md)
+EscanFirmasIPSRecomendations/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Build
+build/
+dist/
+dist_version_jsoncifrado/
+*.spec

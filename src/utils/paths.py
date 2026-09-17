@@ -1,0 +1,56 @@
+"""Rutas de la aplicación, válidas tanto en desarrollo como empaquetada (PyInstaller/flet pack)."""
+
+import sys
+from pathlib import Path
+
+
+def app_root() -> Path:
+    """Carpeta base de la app: junto al .exe si está empaquetada, o raíz del proyecto en desarrollo."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).parent
+    return Path(__file__).resolve().parent.parent.parent
+
+
+def assets_dir() -> Path:
+    return app_root() / "assets"
+
+
+def config_dir() -> Path:
+    path = app_root() / "config"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def cache_dir() -> Path:
+    path = app_root() / "cache"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def output_dir() -> Path:
+    path = app_root() / "output"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def clients_file() -> Path:
+    return config_dir() / "clients.json"
+
+
+def auth_config_file() -> Path:
+    return config_dir() / "auth_config.json"
+
+
+def rules_cache_file(client_name: str) -> Path:
+    safe_name = "".join(c if c.isalnum() else "_" for c in client_name)
+    return cache_dir() / f"rules_{safe_name}.json"
+
+
+def groups_cache_file(client_name: str) -> Path:
+    safe_name = "".join(c if c.isalnum() else "_" for c in client_name)
+    return cache_dir() / f"groups_{safe_name}.json"
+
+
+def recommendations_cache_file(client_name: str) -> Path:
+    safe_name = "".join(c if c.isalnum() else "_" for c in client_name)
+    return cache_dir() / f"recommendations_{safe_name}.json"
