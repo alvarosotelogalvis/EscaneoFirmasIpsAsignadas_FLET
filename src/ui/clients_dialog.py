@@ -10,7 +10,7 @@ def open_clients_dialog(page: ft.Page, store: ClientStore, on_change) -> None:
     api_key_field = ft.TextField(label="API key", width=320, password=True, can_reveal_password=True)
     region_field = ft.TextField(label="Región", width=320, value="us-1")
 
-    list_column = ft.Column(spacing=4, scroll=ft.ScrollMode.AUTO, height=180)
+    list_column = ft.Column(spacing=2, scroll=ft.ScrollMode.AUTO, height=180)
 
     def refresh_list(update: bool = True):
         list_column.controls.clear()
@@ -64,7 +64,7 @@ def open_clients_dialog(page: ft.Page, store: ClientStore, on_change) -> None:
         content=ft.Container(
             width=380,
             content=ft.Column(
-                spacing=14,
+                spacing=7,
                 tight=True,
                 controls=[
                     ft.Text("Clientes configurados", size=12, weight=ft.FontWeight.W_600),

@@ -118,14 +118,14 @@ class AppController:
         self.page.title = "Gestor de Firmas IPS"
 
         header = ft.Container(
-            padding=ft.Padding.symmetric(horizontal=28, vertical=16),
+            padding=ft.Padding.symmetric(horizontal=14, vertical=8),
             bgcolor=theme.card_bg(self.page),
             border=ft.Border.only(bottom=ft.BorderSide(1, theme.border(self.page))),
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
                     ft.Row(
-                        spacing=14,
+                        spacing=7,
                         controls=[
                             ft.Image(src=str(assets_dir() / "logo1.png"), height=40, fit=ft.BoxFit.CONTAIN),
                             ft.VerticalDivider(width=1),
@@ -139,7 +139,7 @@ class AppController:
                         ],
                     ),
                     ft.Row(
-                        spacing=14,
+                        spacing=7,
                         controls=[
                             ft.Image(src=str(assets_dir() / "logo2.png"), height=32, fit=ft.BoxFit.CONTAIN),
                             role_chip(self.is_admin),
@@ -157,7 +157,7 @@ class AppController:
             icon=ft.Icons.BUSINESS_OUTLINED,
             subtitle="Selecciona el cliente sobre el que quieres trabajar.",
             content=ft.Column(
-                spacing=10,
+                spacing=5,
                 controls=[
                     self.client_dropdown,
                     self.clients_button,
@@ -166,7 +166,7 @@ class AppController:
         )
 
         stats_row = ft.Row(
-            spacing=14,
+            spacing=7,
             controls=[
                 stat_tile("Reglas en caché", "0", ft.Icons.SHIELD_OUTLINED, theme.PRIMARY),
                 stat_tile("Grupos / filiales", "0", ft.Icons.ACCOUNT_TREE_OUTLINED, theme.ACCENT),
@@ -181,20 +181,20 @@ class AppController:
             icon=ft.Icons.PLAY_CIRCLE_OUTLINE,
             subtitle="Sigue los pasos en orden: primero las reglas, luego el reporte.",
             content=ft.Column(
-                spacing=14,
+                spacing=7,
                 controls=[
                     stats_row,
                     ft.Divider(),
                     ft.Column(
-                        spacing=10,
+                        spacing=5,
                         controls=[
                             self.btn_rules,
                             self.btn_groups,
                             self.btn_report,
-                            ft.Row(spacing=10, controls=[self.btn_recommendations, self.resume_field]),
+                            ft.Row(spacing=5, controls=[self.btn_recommendations, self.resume_field]),
                         ],
                     ),
-                    ft.Row(spacing=10, controls=[self.progress, self.status_text, self.cancel_button]),
+                    ft.Row(spacing=5, controls=[self.progress, self.status_text, self.cancel_button]),
                 ],
             ),
         )
@@ -207,12 +207,12 @@ class AppController:
                 content=self.log_panel.control,
                 bgcolor=theme.SURFACE_LIGHT,
                 border_radius=10,
-                padding=10,
+                padding=5,
             ),
         )
 
         footer = ft.Container(
-            padding=ft.Padding.symmetric(horizontal=28, vertical=10),
+            padding=ft.Padding.symmetric(horizontal=14, vertical=5),
             content=ft.Row(
                 alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                 controls=[
@@ -224,21 +224,21 @@ class AppController:
 
         body = ft.Container(
             expand=True,
-            padding=28,
+            padding=14,
             content=ft.Column(
-                spacing=18,
+                spacing=9,
                 scroll=ft.ScrollMode.AUTO,
                 controls=[
                     ft.ResponsiveRow(
-                        spacing=18,
-                        run_spacing=18,
+                        spacing=9,
+                        run_spacing=9,
                         controls=[
                             ft.Container(
-                                ft.Column(spacing=18, controls=[side_menu(), client_card]),
+                                ft.Column(spacing=9, controls=[side_menu(), client_card]),
                                 col={"xs": 12, "md": 3},
                             ),
                             ft.Container(
-                                ft.Column(spacing=18, controls=[process_card]),
+                                ft.Column(spacing=9, controls=[process_card]),
                                 col={"xs": 12, "md": 9},
                             ),
                         ],

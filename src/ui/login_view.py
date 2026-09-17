@@ -40,26 +40,26 @@ class LoginView:
         self.countdown_text = ft.Text("", size=12, color=theme.MUTED_LIGHT)
 
         self.step_1 = ft.Column(
-            spacing=14,
+            spacing=7,
             controls=[
                 ft.Text(
                     "Ingresa tu correo corporativo para recibir un código de acceso de un solo uso.",
                     size=12, color=theme.MUTED_LIGHT,
                 ),
                 self.email_field,
-                ft.Row(spacing=10, controls=[self.send_button, self.progress]),
+                ft.Row(spacing=5, controls=[self.send_button, self.progress]),
             ],
         )
         self.step2_hint = ft.Text("", size=12, color=theme.MUTED_LIGHT)
         self.step_2 = ft.Column(
-            spacing=14,
+            spacing=7,
             visible=False,
             controls=[
                 self.step2_hint,
                 self.code_field,
-                ft.Row(spacing=10, controls=[self.verify_button, self.progress]),
+                ft.Row(spacing=5, controls=[self.verify_button, self.progress]),
                 self.countdown_text,
-                ft.Row(spacing=4, wrap=True, controls=[self.resend_button, self.change_email_button]),
+                ft.Row(spacing=2, wrap=True, controls=[self.resend_button, self.change_email_button]),
             ],
         )
 
@@ -72,7 +72,7 @@ class LoginView:
             icon=ft.Icons.LOCK_OUTLINE,
             subtitle="Acceso restringido a usuarios autorizados de Interlan.",
             content=ft.Column(
-                spacing=14,
+                spacing=7,
                 controls=[self.step_1, self.step_2, self.error_text],
             ),
         )
@@ -85,7 +85,7 @@ class LoginView:
                 horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                 controls=[
                     ft.Image(src=str(assets_dir() / "logo1.png"), height=48, fit=ft.BoxFit.CONTAIN),
-                    ft.Container(height=12),
+                    ft.Container(height=6),
                     ft.Container(card, width=380),
                 ],
             ),

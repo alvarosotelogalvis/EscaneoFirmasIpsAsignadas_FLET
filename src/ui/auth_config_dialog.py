@@ -25,7 +25,7 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
     )
     admins = {u.strip().lower() for u in auth_config.admin_users}
     users_list = ft.Column(
-        spacing=4, scroll=ft.ScrollMode.AUTO, height=140,
+        spacing=2, scroll=ft.ScrollMode.AUTO, height=140,
         controls=[
             ft.Text(f"{email}  (admin)" if email.strip().lower() in admins else email, size=13)
             for email in auth_config.authorized_users
@@ -61,7 +61,7 @@ def open_auth_config_dialog(page: ft.Page, auth_config: AuthConfig) -> None:
         content=ft.Container(
             width=400,
             content=ft.Column(
-                spacing=14,
+                spacing=7,
                 tight=True,
                 scroll=ft.ScrollMode.AUTO,
                 height=520,

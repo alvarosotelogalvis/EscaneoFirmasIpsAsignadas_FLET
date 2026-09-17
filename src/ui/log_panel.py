@@ -16,7 +16,7 @@ _LEVEL_STYLE = {
 
 class LogPanel:
     def __init__(self, height: int = 220):
-        self.list_view = ft.ListView(spacing=4, auto_scroll=True, height=height)
+        self.list_view = ft.ListView(spacing=2, auto_scroll=True, height=height)
         self.mounted = False
 
     @property
@@ -28,7 +28,7 @@ class LogPanel:
         timestamp = datetime.now().strftime("%H:%M:%S")
         self.list_view.controls.append(
             ft.Row(
-                spacing=8,
+                spacing=4,
                 controls=[
                     ft.Text(timestamp, size=11, color=theme.MUTED_LIGHT, font_family="Consolas"),
                     ft.Icon(icon, size=16, color=color),
