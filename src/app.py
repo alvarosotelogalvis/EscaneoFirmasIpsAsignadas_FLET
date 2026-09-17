@@ -20,7 +20,7 @@ from src.services.report_builder import (
 from src.services.trendmicro_api import OperationCancelled, TrendMicroApiError, TrendMicroClient
 from src.ui.auth_config_dialog import open_auth_config_dialog
 from src.ui.clients_dialog import open_clients_dialog
-from src.ui.components import role_chip, section_card, side_menu, stat_tile
+from src.ui.components import menu_item, role_chip, section_card, side_menu, stat_tile
 from src.ui.log_panel import LogPanel
 from src.ui.login_view import LoginView
 from src.utils.paths import (
@@ -45,6 +45,7 @@ class AppController:
         self.last_report_path = None
         self._active_task: "asyncio.Future | None" = None
         self._cancel_event = threading.Event()
+        self._config_expanded = False
 
         self.log_panel = LogPanel()
 
@@ -88,26 +89,60 @@ class AppController:
         self.theme_toggle = ft.IconButton(
             icon=ft.Icons.DARK_MODE_OUTLINED, tooltip="Cambiar tema", on_click=self._toggle_theme
         )
-        self.auth_settings_button = ft.OutlinedButton(
-            "Gestionar autenticación",
-            icon=ft.Icons.ADMIN_PANEL_SETTINGS_OUTLINED,
-            tooltip=(
-                "Actualizar credenciales del tenant y lista de correos autorizados"
-                if self.is_admin
-                else "Requiere rol de administrador"
-            ),
-            disabled=not self.is_admin,
-            on_click=self._open_auth_settings,
-        )
-        self.clients_button = ft.OutlinedButton(
-            "Gestionar clientes",
-            icon=ft.Icons.MANAGE_ACCOUNTS_OUTLINED,
-            tooltip=None if self.is_admin else "Requiere rol de administrador",
-            disabled=not self.is_admin,
-            on_click=self._open_clients,
-        )
 
     # ------------------------------------------------------------------ UI
+
+    def _build_side_menu(self) -> ft.Control:
+        self._config_chevron = ft.Icon(
+            ft.Icons.EXPAND_LESS if self._config_expanded else ft.Icons.EXPAND_MORE,
+            size=16, color=ft.Colors.WHITE,
+        )
+        config_header = ft.Container(
+            content=ft.Row(
+                spacing=5,
+                controls=[
+                    ft.Icon(ft.Icons.SETTINGS_OUTLINED, size=18, color=ft.Colors.WHITE),
+                    ft.Text(
+                        "Configuración", size=13, weight=ft.FontWeight.W_400,
+                        color=ft.Colors.WHITE, selectable=True, expand=True,
+                    ),
+                    self._config_chevron,
+                ],
+            ),
+            padding=ft.Padding.symmetric(horizontal=7, vertical=6),
+            border_radius=10,
+            on_click=self._toggle_config_menu,
+            ink=True,
+        )
+        self._config_submenu = ft.Column(
+            spacing=2,
+            visible=self._config_expanded,
+            controls=[
+                menu_item(
+                    ft.Icons.ADMIN_PANEL_SETTINGS_OUTLINED, "Gestionar autenticación",
+                    enabled=self.is_admin, indent=True, on_click=self._open_auth_settings,
+                    disabled_tooltip="Requiere rol de administrador",
+                ),
+                menu_item(
+                    ft.Icons.MANAGE_ACCOUNTS_OUTLINED, "Gestionar clientes",
+                    enabled=self.is_admin, indent=True, on_click=self._open_clients,
+                    disabled_tooltip="Requiere rol de administrador",
+                ),
+            ],
+        )
+        return side_menu([
+            menu_item(ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips", active=True),
+            menu_item(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", enabled=False, badge="Pronto"),
+            config_header,
+            self._config_submenu,
+            menu_item(ft.Icons.HELP_OUTLINE, "Ayuda", enabled=False, badge="Pronto"),
+        ])
+
+    def _toggle_config_menu(self, e):
+        self._config_expanded = not self._config_expanded
+        self._config_submenu.visible = self._config_expanded
+        self._config_chevron.icon = ft.Icons.EXPAND_LESS if self._config_expanded else ft.Icons.EXPAND_MORE
+        self.page.update()
 
     def build(self) -> ft.Control:
         self.page.theme_mode = ft.ThemeMode.LIGHT
@@ -146,7 +181,6 @@ class AppController:
                         controls=[
                             ft.Image(src=str(assets_dir() / "logo2.png"), height=32, fit=ft.BoxFit.CONTAIN),
                             role_chip(self.is_admin),
-                            self.auth_settings_button,
                             self.theme_toggle,
                         ],
                     ),
@@ -159,13 +193,7 @@ class AppController:
             title="Cliente",
             icon=ft.Icons.BUSINESS_OUTLINED,
             subtitle="Selecciona el cliente sobre el que quieres trabajar.",
-            content=ft.Column(
-                spacing=5,
-                controls=[
-                    self.client_dropdown,
-                    self.clients_button,
-                ],
-            ),
+            content=self.client_dropdown,
         )
 
         stats_row = ft.Row(
@@ -241,7 +269,7 @@ class AppController:
                         run_spacing=9,
                         controls=[
                             ft.Container(
-                                ft.Column(spacing=9, controls=[side_menu(), client_card]),
+                                ft.Column(spacing=9, controls=[self._build_side_menu(), client_card]),
                                 col={"xs": 12, "md": 3},
                             ),
                             ft.Container(
