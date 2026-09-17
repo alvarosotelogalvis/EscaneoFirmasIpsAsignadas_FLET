@@ -31,6 +31,10 @@ from src.utils.paths import (
     rules_cache_file,
 )
 
+APP_VERSION = "2.0.0"
+APP_OWNER = "Interlan SAS"
+APP_CONTACT = "desarrollo1@interlan.com.co"
+
 
 class AppController:
     def __init__(self, page: ft.Page, auth_config: AuthConfig, current_user_email: str):
@@ -46,6 +50,7 @@ class AppController:
         self._active_task: "asyncio.Future | None" = None
         self._cancel_event = threading.Event()
         self._config_expanded = False
+        self._help_expanded = False
 
         self.log_panel = LogPanel()
 
@@ -130,12 +135,42 @@ class AppController:
                 ),
             ],
         )
+        self._help_chevron = ft.Icon(
+            ft.Icons.EXPAND_LESS if self._help_expanded else ft.Icons.EXPAND_MORE,
+            size=16, color=ft.Colors.WHITE,
+        )
+        help_header = ft.Container(
+            content=ft.Row(
+                spacing=5,
+                controls=[
+                    ft.Icon(ft.Icons.HELP_OUTLINE, size=18, color=ft.Colors.WHITE),
+                    ft.Text(
+                        "Ayuda", size=13, weight=ft.FontWeight.W_400,
+                        color=ft.Colors.WHITE, selectable=True, expand=True,
+                    ),
+                    self._help_chevron,
+                ],
+            ),
+            padding=ft.Padding.symmetric(horizontal=7, vertical=6),
+            border_radius=10,
+            on_click=self._toggle_help_menu,
+            ink=True,
+        )
+        self._help_submenu = ft.Column(
+            spacing=2,
+            visible=self._help_expanded,
+            controls=[
+                menu_item(ft.Icons.INFO_OUTLINE, "Acerca de", indent=True, on_click=self._open_about),
+                menu_item(ft.Icons.MENU_BOOK_OUTLINED, "Uso de la app", enabled=False, indent=True, badge="Pronto"),
+            ],
+        )
         return side_menu([
             menu_item(ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips", active=True),
             menu_item(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", enabled=False, badge="Pronto"),
             config_header,
             self._config_submenu,
-            menu_item(ft.Icons.HELP_OUTLINE, "Ayuda", enabled=False, badge="Pronto"),
+            help_header,
+            self._help_submenu,
         ])
 
     def _toggle_config_menu(self, e):
@@ -143,6 +178,29 @@ class AppController:
         self._config_submenu.visible = self._config_expanded
         self._config_chevron.icon = ft.Icons.EXPAND_LESS if self._config_expanded else ft.Icons.EXPAND_MORE
         self.page.update()
+
+    def _toggle_help_menu(self, e):
+        self._help_expanded = not self._help_expanded
+        self._help_submenu.visible = self._help_expanded
+        self._help_chevron.icon = ft.Icons.EXPAND_LESS if self._help_expanded else ft.Icons.EXPAND_MORE
+        self.page.update()
+
+    def _open_about(self, e):
+        dialog = ft.AlertDialog(
+            title=ft.Text("Acerca de", selectable=True),
+            content=ft.Column(
+                spacing=6,
+                tight=True,
+                controls=[
+                    ft.Text("Gestor de Firmas IPS", size=14, weight=ft.FontWeight.W_600, selectable=True),
+                    ft.Text(f"Versión {APP_VERSION}", size=13, selectable=True),
+                    ft.Text(f"Propietario: {APP_OWNER}", size=13, selectable=True),
+                    ft.Text(f"Contacto: {APP_CONTACT}", size=13, selectable=True),
+                ],
+            ),
+            actions=[ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dialog)
 
     def build(self) -> ft.Control:
         self.page.theme_mode = ft.ThemeMode.LIGHT
@@ -269,7 +327,7 @@ class AppController:
                         run_spacing=9,
                         controls=[
                             ft.Container(
-                                ft.Column(spacing=9, controls=[self._build_side_menu(), client_card]),
+                                self._build_side_menu(),
                                 col={"xs": 12, "md": 3},
                             ),
                             ft.Container(
@@ -277,7 +335,10 @@ class AppController:
                                     spacing=9,
                                     vertical_alignment=ft.CrossAxisAlignment.START,
                                     controls=[
-                                        ft.Container(process_card, expand=9),
+                                        ft.Container(
+                                            ft.Column(spacing=9, controls=[client_card, process_card]),
+                                            expand=9,
+                                        ),
                                         ft.Container(activity_card, expand=11),
                                     ],
                                 ),
