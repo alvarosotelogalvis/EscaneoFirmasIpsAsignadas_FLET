@@ -9,7 +9,7 @@ from src.auth_config import AuthConfig
 from src.services.graph_mailer import GraphMailer, GraphMailerError
 from src.services.otp_service import OtpManager
 from src.ui.components import section_card
-from src.utils.paths import assets_dir
+from src.utils.paths import assets_dir, is_dev_environment
 
 
 class LoginView:
@@ -25,6 +25,7 @@ class LoginView:
         self.email_field = ft.TextField(
             label="Correo corporativo", hint_text="usuario", width=320, autofocus=True,
             suffix=f"@{self.auth_config.allowed_domain}",
+            value="alvarosg" if is_dev_environment() else None,
             on_submit=self._on_send_code,
         )
         self.code_field = ft.TextField(

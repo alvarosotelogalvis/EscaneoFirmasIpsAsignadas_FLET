@@ -11,6 +11,11 @@ def app_root() -> Path:
     return Path(__file__).resolve().parent.parent.parent
 
 
+def is_dev_environment() -> bool:
+    """True cuando se corre con `python main.py`; False en el .exe empaquetado (PyInstaller/flet pack)."""
+    return not getattr(sys, "frozen", False)
+
+
 def assets_dir() -> Path:
     return app_root() / "assets"
 
