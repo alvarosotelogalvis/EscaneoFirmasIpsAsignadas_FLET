@@ -13,6 +13,10 @@ import requests
 from src.services.trendmicro_api import TrendMicroApiError
 
 
+class ScanCancelled(Exception):
+    """El usuario canceló el escaneo antes de que terminara."""
+
+
 def _resolve_identifiers(rule_ids, rules_cache: dict) -> list:
     identifiers = []
     for rule_id in rule_ids:
@@ -63,10 +67,15 @@ def scan_recommendations(
     existing_missing_ids: list | None = None,
     log_every: int = 50,
     on_progress=None,
+    should_cancel=None,
 ) -> dict:
     """Escanea equipos secuencialmente pidiendo sus recomendaciones IPS (asignar/desasignar),
     resolviendo los rule IDs contra `rules_cache`. Persiste `cache_path` cada `log_every`
-    equipos y una vez más al finalizar (éxito o excepción), para poder reanudar si se corta.
+    equipos y una vez más al finalizar (éxito, excepción o cancelación), para poder reanudar
+    si se corta.
+
+    `should_cancel`, si se pasa, se consulta antes de cada equipo; si devuelve True se
+    levanta `ScanCancelled` (el progreso hasta ese punto queda persistido igual).
 
     Devuelve {"rows", "missing_ids", "last_position", "total_computers", "completed"}.
     """
@@ -79,6 +88,8 @@ def scan_recommendations(
 
     try:
         for position in range(start_index, total):
+            if should_cancel and should_cancel():
+                raise ScanCancelled()
             computer = computers[position]
             computer_id = computer.get("ID")
             try:

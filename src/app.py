@@ -3,20 +3,21 @@
 import asyncio
 import json
 import os
+import threading
 
 import flet as ft
 
 from src import theme
 from src.auth_config import AuthConfig
 from src.config import ClientStore
-from src.services.recommendations_scanner import scan_recommendations
+from src.services.recommendations_scanner import ScanCancelled, scan_recommendations
 from src.services.report_builder import (
     build_groups_report,
     build_recommendations_report,
     build_signatures_report,
     timestamped_filename,
 )
-from src.services.trendmicro_api import TrendMicroApiError, TrendMicroClient
+from src.services.trendmicro_api import OperationCancelled, TrendMicroApiError, TrendMicroClient
 from src.ui.auth_config_dialog import open_auth_config_dialog
 from src.ui.clients_dialog import open_clients_dialog
 from src.ui.components import role_chip, section_card, side_menu, stat_tile
@@ -42,13 +43,15 @@ class AppController:
         self.groups_cache: dict | None = None
         self.recommendations_cache: dict | None = None
         self.last_report_path = None
+        self._active_task: "asyncio.Future | None" = None
+        self._cancel_event = threading.Event()
 
         self.log_panel = LogPanel()
 
         self.client_dropdown = ft.Dropdown(
             label="Cliente",
             options=[ft.dropdown.Option(key=name, text=name) for name in self.store.names()],
-            width=280,
+            expand=True,
             on_select=self._on_client_change,
         )
 
@@ -74,6 +77,13 @@ class AppController:
 
         self.progress = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
         self.status_text = ft.Text("Selecciona un cliente para comenzar.", size=12, italic=True)
+        self.cancel_button = ft.TextButton(
+            "Cancelar",
+            icon=ft.Icons.CANCEL_OUTLINED,
+            icon_color=theme.ERROR,
+            visible=False,
+            on_click=self._on_cancel,
+        )
 
         self.theme_toggle = ft.IconButton(
             icon=ft.Icons.DARK_MODE_OUTLINED, tooltip="Cambiar tema", on_click=self._toggle_theme
@@ -146,8 +156,8 @@ class AppController:
             title="Cliente",
             icon=ft.Icons.BUSINESS_OUTLINED,
             subtitle="Selecciona el cliente sobre el que quieres trabajar.",
-            content=ft.Row(
-                alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+            content=ft.Column(
+                spacing=10,
                 controls=[
                     self.client_dropdown,
                     self.clients_button,
@@ -184,7 +194,7 @@ class AppController:
                             ft.Row(spacing=10, controls=[self.btn_recommendations, self.resume_field]),
                         ],
                     ),
-                    ft.Row(spacing=10, controls=[self.progress, self.status_text]),
+                    ft.Row(spacing=10, controls=[self.progress, self.status_text, self.cancel_button]),
                 ],
             ),
         )
@@ -223,9 +233,12 @@ class AppController:
                         spacing=18,
                         run_spacing=18,
                         controls=[
-                            ft.Container(side_menu(), col={"xs": 12, "md": 3}),
                             ft.Container(
-                                ft.Column(spacing=18, controls=[client_card, process_card]),
+                                ft.Column(spacing=18, controls=[side_menu(), client_card]),
+                                col={"xs": 12, "md": 3},
+                            ),
+                            ft.Container(
+                                ft.Column(spacing=18, controls=[process_card]),
                                 col={"xs": 12, "md": 9},
                             ),
                         ],
@@ -258,6 +271,8 @@ class AppController:
 
     def _set_busy(self, busy: bool, status: str = ""):
         self.progress.visible = busy
+        self.cancel_button.visible = busy
+        self.cancel_button.disabled = False
         if status:
             self.status_text.value = status
         self.btn_rules.disabled = busy
@@ -265,7 +280,19 @@ class AppController:
         self.btn_report.disabled = busy or self.rules_cache is None
         self.btn_recommendations.disabled = busy or self.rules_cache is None
         self.resume_field.disabled = busy
+        if not busy:
+            self._active_task = None
         self.page.update()
+
+    def _on_cancel(self, e):
+        if not self._active_task or self._active_task.done():
+            return
+        self._cancel_event.set()
+        self._active_task.cancel()
+        self.cancel_button.disabled = True
+        self.status_text.value = "Cancelando..."
+        self.page.update()
+        self.log_panel.log("Cancelación solicitada por el usuario.", "warning")
 
     def _refresh_stats(self):
         rules_count = len(self.rules_cache) if self.rules_cache else 0
@@ -329,7 +356,8 @@ class AppController:
         os.startfile(output_dir())
 
     def _on_generate_rules(self, e):
-        self.page.run_task(self._generate_rules_async)
+        self._cancel_event.clear()
+        self._active_task = self.page.run_task(self._generate_rules_async)
 
     async def _generate_rules_async(self):
         client = self._current_client()
@@ -346,11 +374,20 @@ class AppController:
                 self.status_text.value = f"Reglas descargadas hasta ahora: {count}"
                 self.page.update()
 
-            rules = await asyncio.to_thread(api.fetch_intrusion_prevention_rules, progress_cb)
+            rules = await asyncio.to_thread(
+                api.fetch_intrusion_prevention_rules, progress_cb, self._cancel_event.is_set
+            )
             rules_cache_file(client.name).write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
             self.rules_cache = {str(k): v for k, v in rules.items()}
             self.log_panel.log(f"Se generaron {len(rules)} reglas para '{client.name}'.", "success")
             self._set_busy(False, f"Reglas actualizadas: {len(rules)}")
+        except OperationCancelled:
+            self.log_panel.log("Descarga de reglas cancelada por el usuario.", "warning")
+            self._set_busy(False, "Descarga de reglas cancelada.")
+        except asyncio.CancelledError:
+            self.log_panel.log("Descarga de reglas cancelada por el usuario.", "warning")
+            self._set_busy(False, "Descarga de reglas cancelada.")
+            raise
         except TrendMicroApiError as ex:
             self.log_panel.log(f"Error al consultar la API: {ex}", "error")
             self._set_busy(False, "Ocurrió un error al actualizar las reglas.")
@@ -361,7 +398,8 @@ class AppController:
             self._refresh_stats()
 
     def _on_generate_groups(self, e):
-        self.page.run_task(self._generate_groups_async)
+        self._cancel_event.clear()
+        self._active_task = self.page.run_task(self._generate_groups_async)
 
     async def _generate_groups_async(self):
         client = self._current_client()
@@ -383,6 +421,10 @@ class AppController:
 
             self.log_panel.log(f"Se encontraron {len(groups)} grupos/filiales. Excel: {output_path.name}", "success")
             self._set_busy(False, f"Grupos actualizados: {len(groups)}")
+        except asyncio.CancelledError:
+            self.log_panel.log("Descarga de grupos/filiales cancelada por el usuario.", "warning")
+            self._set_busy(False, "Descarga de grupos/filiales cancelada.")
+            raise
         except TrendMicroApiError as ex:
             self.log_panel.log(f"Error al consultar la API: {ex}", "error")
             self._set_busy(False, "Ocurrió un error al actualizar los grupos.")
@@ -393,7 +435,8 @@ class AppController:
             self._refresh_stats()
 
     def _on_generate_report(self, e):
-        self.page.run_task(self._generate_report_async)
+        self._cancel_event.clear()
+        self._active_task = self.page.run_task(self._generate_report_async)
 
     async def _generate_report_async(self):
         client = self._current_client()
@@ -424,6 +467,10 @@ class AppController:
                 "success",
             )
             self._set_busy(False, "Reporte generado correctamente.")
+        except asyncio.CancelledError:
+            self.log_panel.log("Generación del reporte de firmas cancelada por el usuario.", "warning")
+            self._set_busy(False, "Generación del reporte cancelada.")
+            raise
         except TrendMicroApiError as ex:
             self.log_panel.log(f"Error al consultar la API: {ex}", "error")
             self._set_busy(False, "Ocurrió un error al generar el reporte.")
@@ -434,7 +481,8 @@ class AppController:
             self._refresh_stats()
 
     def _on_generate_recommendations(self, e):
-        self.page.run_task(self._generate_recommendations_async)
+        self._cancel_event.clear()
+        self._active_task = self.page.run_task(self._generate_recommendations_async)
 
     async def _generate_recommendations_async(self):
         client = self._current_client()
@@ -495,6 +543,7 @@ class AppController:
                 existing_missing_ids,
                 50,
                 progress_cb,
+                self._cancel_event.is_set,
             )
 
             output_path = output_dir() / timestamped_filename(f"ReporteRecomendaciones_{client.name}")
@@ -510,6 +559,18 @@ class AppController:
                 "success",
             )
             self._set_busy(False, "Reporte de recomendaciones generado correctamente.")
+        except ScanCancelled:
+            self._try_load_caches()
+            self.log_panel.log(
+                f"Escaneo de recomendaciones cancelado por el usuario. "
+                f"Posición para reanudar: {self.resume_field.value}.",
+                "warning",
+            )
+            self._set_busy(False, "Escaneo de recomendaciones cancelado.")
+        except asyncio.CancelledError:
+            self.log_panel.log("Escaneo de recomendaciones cancelado por el usuario.", "warning")
+            self._set_busy(False, "Escaneo de recomendaciones cancelado.")
+            raise
         except TrendMicroApiError as ex:
             self.log_panel.log(f"Error al consultar la API: {ex}", "error")
             self._set_busy(False, "Ocurrió un error al generar el reporte de recomendaciones.")

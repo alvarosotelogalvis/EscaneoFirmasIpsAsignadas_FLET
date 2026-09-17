@@ -23,7 +23,8 @@ class LoginView:
         self._countdown_task = None
 
         self.email_field = ft.TextField(
-            label="Correo corporativo", hint_text="usuario@interlan.com.co", width=320, autofocus=True,
+            label="Correo corporativo", hint_text="usuario", width=320, autofocus=True,
+            suffix=f"@{self.auth_config.allowed_domain}",
             on_submit=self._on_send_code,
         )
         self.code_field = ft.TextField(
@@ -57,10 +58,8 @@ class LoginView:
                 self.step2_hint,
                 self.code_field,
                 ft.Row(spacing=10, controls=[self.verify_button, self.progress]),
-                ft.Row(
-                    alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                    controls=[self.countdown_text, ft.Row(controls=[self.resend_button, self.change_email_button])],
-                ),
+                self.countdown_text,
+                ft.Row(spacing=4, wrap=True, controls=[self.resend_button, self.change_email_button]),
             ],
         )
 
@@ -119,11 +118,12 @@ class LoginView:
         self.page.run_task(self._send_code_async)
 
     async def _send_code_async(self):
-        email = (self.email_field.value or "").strip().lower()
+        raw = (self.email_field.value or "").strip().lower()
         self.error_text.value = ""
-        if not email:
+        if not raw:
             self._set_error("Ingresa tu correo corporativo.")
             return
+        email = raw if "@" in raw else f"{raw}@{self.auth_config.allowed_domain.lower()}"
         if not self.auth_config.is_authorized(email):
             self._set_error("Este correo no está autorizado para usar la aplicación.")
             return

@@ -10,6 +10,10 @@ class TrendMicroApiError(Exception):
     """Error al comunicarse con la API de Trend Micro Cloud One."""
 
 
+class OperationCancelled(Exception):
+    """El usuario canceló la operación antes de que terminara."""
+
+
 class TrendMicroClient:
     def __init__(self, api_key: str, region: str = "us-1"):
         self.api_key = api_key
@@ -35,8 +39,12 @@ class TrendMicroClient:
             raise TrendMicroApiError(f"{path} -> HTTP {resp.status_code}: {resp.text}")
         return resp.json()
 
-    def fetch_intrusion_prevention_rules(self, on_progress=None) -> dict:
+    def fetch_intrusion_prevention_rules(self, on_progress=None, should_cancel=None) -> dict:
         """Descarga todas las reglas de prevención de intrusiones, paginando por ID.
+
+        `should_cancel`, si se pasa, se consulta antes de cada página; si devuelve True se
+        levanta `OperationCancelled` con lo descargado hasta ese punto perdido (esta descarga
+        no persiste progreso parcial, a diferencia del escaneo de recomendaciones).
 
         Devuelve un diccionario {rule_id: rule} con todas las reglas encontradas.
         """
@@ -44,6 +52,8 @@ class TrendMicroClient:
         current_id = 0
 
         while True:
+            if should_cancel and should_cancel():
+                raise OperationCancelled()
             payload = {"searchCriteria": {"idTest": "greater-than", "idValue": current_id}}
             data = self._post("/intrusionpreventionrules/search", payload)
             rules = data.get("intrusionPreventionRules", [])
