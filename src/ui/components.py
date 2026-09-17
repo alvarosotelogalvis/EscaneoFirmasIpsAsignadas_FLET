@@ -73,22 +73,30 @@ def role_chip(is_admin: bool) -> ft.Container:
 def side_menu() -> ft.Container:
     """Menú lateral de módulos de la aplicación, en azul corporativo."""
 
-    def _item(icon: str, label: str, *, active: bool, enabled: bool = True) -> ft.Container:
+    def _item(icon: str, label: str, *, active: bool, enabled: bool = True, badge: str | None = None) -> ft.Container:
         color = ft.Colors.WHITE if enabled else ft.Colors.with_opacity(0.45, ft.Colors.WHITE)
-        return ft.Container(
-            content=ft.Row(
-                spacing=5,
-                controls=[
-                    ft.Icon(icon, size=18, color=color),
-                    ft.Text(
-                        label,
-                        size=13,
-                        weight=ft.FontWeight.W_600 if active else ft.FontWeight.W_400,
-                        color=color,
-                        selectable=True,
-                    ),
-                ],
+        row_controls = [
+            ft.Icon(icon, size=18, color=color),
+            ft.Text(
+                label,
+                size=13,
+                weight=ft.FontWeight.W_600 if active else ft.FontWeight.W_400,
+                color=color,
+                selectable=True,
+                expand=True,
             ),
+        ]
+        if badge:
+            row_controls.append(
+                ft.Container(
+                    content=ft.Text(badge, size=10, weight=ft.FontWeight.W_600, color=ft.Colors.WHITE, selectable=True),
+                    bgcolor=ft.Colors.with_opacity(0.25, ft.Colors.WHITE),
+                    border_radius=8,
+                    padding=ft.Padding.symmetric(horizontal=6, vertical=2),
+                )
+            )
+        return ft.Container(
+            content=ft.Row(spacing=5, controls=row_controls),
             padding=ft.Padding.symmetric(horizontal=7, vertical=6),
             border_radius=10,
             bgcolor=ft.Colors.with_opacity(0.20, ft.Colors.WHITE) if active else None,
@@ -103,7 +111,9 @@ def side_menu() -> ft.Container:
             spacing=3,
             controls=[
                 _item(ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips", active=True),
-                _item(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", active=False, enabled=False),
+                _item(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", active=False, enabled=False, badge="Pronto"),
+                _item(ft.Icons.SETTINGS_OUTLINED, "Configuración", active=False, enabled=False, badge="Pronto"),
+                _item(ft.Icons.HELP_OUTLINE, "Ayuda", active=False, enabled=False, badge="Pronto"),
             ],
         ),
     )
