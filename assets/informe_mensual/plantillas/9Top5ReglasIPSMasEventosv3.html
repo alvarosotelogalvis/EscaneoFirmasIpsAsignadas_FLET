@@ -1,0 +1,390 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Top 5 Reglas IPS con más eventos — Estilo 1</title>
+
+<style>
+  /* =========================================
+     🎨 Temas con variables CSS
+     ========================================= */
+  :root {
+    /* Base (modo claro) */
+    --bg: #ffffff;
+    --surface: #ffffff;
+    --text: #1a1a1a;
+    --muted: #5f6b7a;
+    --border: #e6e8eb;
+    --shadow: 0 10px 24px rgba(0,0,0,.08);
+
+    /* Acentos por tarjeta */
+    --accent-1: #2c7be5;  /* azul */
+    --accent-2: #7c4dff;  /* violeta */
+    --accent-3: #f57c00;  /* naranja */
+    --accent-4: #28c76f;  /* verde */
+    --accent-5: #ef4444;  /* rojo */
+
+    /* Track y relleno por defecto */
+    --track-bg: #f3f5f8;
+  }
+
+  /* 🌙 Oscuro */
+  body.dark {
+    --bg: #0f141c;
+    --surface: #111822;
+    --text: #e6edf3;
+    --muted: #9aa5b1;
+    --border: #1f2a36;
+    --shadow: 0 16px 38px rgba(0,0,0,.45);
+
+    --accent-1: #7aa2ff;
+    --accent-2: #c69aff;
+    --accent-3: #ffb866;
+    --accent-4: #6ee7a0;
+    --accent-5: #ff6b6b;
+
+    --track-bg: #16212e;
+  }
+
+  /* 🌊 Azul corporativo */
+  body.blue {
+    --bg: #e8f0ff;
+    --surface: #f8fbff;
+    --text: #0f172a;
+    --muted: #334155;
+    --border: #cdd9f5;
+    --shadow: 0 16px 38px rgba(30,64,175,.25);
+
+    --accent-1: #2563eb;
+    --accent-2: #7c4dff;
+    --accent-3: #f59e0b;
+    --accent-4: #22c55e;
+    --accent-5: #ef4444;
+
+    --track-bg: #dbeafe;
+  }
+
+  /* =========================================
+     🧱 Reset y tipografía
+     ========================================= */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Noto Sans";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    line-height: 1.35;
+    transition: background .25s ease, color .25s ease;
+  }
+
+  .wrap {
+    max-width: 1100px;
+    margin: 24px auto 64px;
+    padding: 0 16px;
+  }
+
+  header h1 {
+    margin: 0 0 6px;
+    font-size: clamp(20px, 4vw, 28px);
+    font-weight: 800;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+
+  /* Botón selector de tema */
+  .theme-toggle {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all .25s ease;
+    z-index: 1000;
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* =========================================
+     Grid de cards
+     ========================================= */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(220px, 1fr));
+    gap: 16px;
+    margin-top: 18px;
+  }
+  @media (max-width: 1100px) {
+    .grid { grid-template-columns: repeat(3, minmax(220px, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .grid { grid-template-columns: repeat(2, minmax(220px, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+
+  /* =========================================
+     Card
+     ========================================= */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+    position: relative;
+    overflow: clip;
+  }
+
+  /* Franja vertical por acento */
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: 6px;
+    background: var(--accent, #2c7be5);
+  }
+
+  /* Badge ranking */
+  .rank {
+    position: absolute;
+    top: 10px; right: 10px;
+    background: color-mix(in oklab, var(--accent, #2c7be5) 20%, var(--surface));
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-weight: 800;
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 999px;
+  }
+
+  .head {
+    display: grid;
+    gap: 6px;
+  }
+  .id {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .title {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: .2px;
+    color: var(--text);
+  }
+
+  .desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--muted);
+    min-height: 48px;
+  }
+
+  .kpis {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(120px, 1fr));
+    gap: 10px;
+  }
+  .kpi { display: grid; gap: 4px; }
+  .num {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 800;
+  }
+  .label {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .bar { display: grid; gap: 6px; }
+  .track {
+    height: 10px;
+    border-radius: 999px;
+    background: var(--track-bg);
+    border: 1px solid var(--border);
+    position: relative;
+    overflow: hidden;
+  }
+  .fill {
+    position: absolute;
+    top: 0; left: 0; bottom: 0;
+    width: var(--pct, 0%);
+    background: linear-gradient(90deg, color-mix(in oklab, var(--accent, #2c7be5) 60%, #ffffff), var(--accent, #2c7be5));
+    transition: width .45s ease, background .25s ease;
+  }
+
+  .legend {
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body class="light">
+
+<!-- Botón de tema -->
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">🎨 Tema: Claro</button>
+
+<div class="wrap">
+  <header>
+    <h1>Top 5 Reglas IPS con más eventos</h1>
+    <p>Periodo: último trimestre • Se muestran eventos detectados/registrados por la herramienta</p>
+  </header>
+
+  <section class="grid">
+
+    <!-- #1 -->
+    <article class="card" style="--accent: var(--accent-1); --pct: 28%;">
+      <span class="rank">#1</span>
+      <div class="head">
+        <span class="id">ID-001</span>
+        <h3 class="title">RCE Apache Struts (Exploit)</h3>
+      </div>
+      <p class="desc">Bloquea intentos de ejecución remota aprovechando vulnerabilidades conocidas en frameworks; alto volumen por escaneo automatizado.</p>
+      <div class="kpis">
+        <div class="kpi"><p class="num">3,412</p><p class="label">Eventos</p></div>
+        <div class="kpi"><p class="num">28%</p><p class="label">% del total</p></div>
+      </div>
+      <div class="bar">
+        <div class="track"><span class="fill"></span></div>
+        <div class="legend"><span>Participación</span><span>Mayor actividad</span></div>
+      </div>
+    </article>
+
+    <!-- #2 -->
+    <article class="card" style="--accent: var(--accent-2); --pct: 21%;">
+      <span class="rank">#2</span>
+      <div class="head">
+        <span class="id">ID-014</span>
+        <h3 class="title">SQL Injection (Web)</h3>
+      </div>
+      <p class="desc">Detección de patrones de inyección en consultas; ataques recurrentes sobre endpoints públicos y formularios.</p>
+      <div class="kpis">
+        <div class="kpi"><p class="num">2,560</p><p class="label">Eventos</p></div>
+        <div class="kpi"><p class="num">21%</p><p class="label">% del total</p></div>
+      </div>
+      <div class="bar">
+        <div class="track"><span class="fill"></span></div>
+        <div class="legend"><span>Participación</span><span>Evolución</span></div>
+      </div>
+    </article>
+
+    <!-- #3 -->
+    <article class="card" style="--accent: var(--accent-3); --pct: 18%;">
+      <span class="rank">#3</span>
+      <div class="head">
+        <span class="id">ID-087</span>
+        <h3 class="title">XSS Reflejado</h3>
+      </div>
+      <p class="desc">Intentos de inyección de scripts en respuestas; protección de parámetros y salida HTML, con firmas ajustadas.</p>
+      <div class="kpis">
+        <div class="kpi"><p class="num">2,036</p><p class="label">Eventos</p></div>
+        <div class="kpi"><p class="num">18%</p><p class="label">% del total</p></div>
+      </div>
+      <div class="bar">
+        <div class="track"><span class="fill"></span></div>
+        <div class="legend"><span>Participación</span><span>Evolución</span></div>
+      </div>
+    </article>
+
+    <!-- #4 -->
+    <article class="card" style="--accent: var(--accent-4); --pct: 17%;">
+      <span class="rank">#4</span>
+      <div class="head">
+        <span class="id">ID-102</span>
+        <h3 class="title">Directory Traversal</h3>
+      </div>
+      <p class="desc">Previene accesos ilegítimos a rutas superiores mediante normalización y validación estricta de paths.</p>
+      <div class="kpis">
+        <div class="kpi"><p class="num">1,892</p><p class="label">Eventos</p></div>
+        <div class="kpi"><p class="num">17%</p><p class="label">% del total</p></div>
+      </div>
+      <div class="bar">
+        <div class="track"><span class="fill"></span></div>
+        <div class="legend"><span>Participación</span><span>Evolución</span></div>
+      </div>
+    </article>
+
+    <!-- #5 -->
+    <article class="card" style="--accent: var(--accent-5); --pct: 16%;">
+      <span class="rank">#5</span>
+      <div class="head">
+        <span class="id">ID-210</span>
+        <h3 class="title">Puertos No Permitidos</h3>
+      </div>
+      <p class="desc">Control de tráfico en puertos fuera de política corporativa; actividad asociada a configuraciones y escaneos de red.</p>
+      <div class="kpis">
+        <div class="kpi"><p class="num">1,654</p><p class="label">Eventos</p></div>
+        <div class="kpi"><p class="num">16%</p><p class="label">% del total</p></div>
+      </div>
+      <div class="bar">
+        <div class="track"><span class="fill"></span></div>
+        <div class="legend"><span>Participación</span><span>Evolución</span></div>
+      </div>
+    </article>
+
+  </section>
+</div>
+
+<script>
+  // Alternar temas: Claro / Oscuro / Azul
+  const btn = document.getElementById('themeBtn');
+  const themes = ['light', 'dark', 'blue'];
+  let index = 0;
+
+  function applyTheme() {
+    document.body.classList.remove('light', 'dark', 'blue');
+    document.body.classList.add(themes[index]);
+    btn.textContent =
+      themes[index] === 'light' ? '🎨 Tema: Claro' :
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Persistencia opcional:
+    // localStorage.setItem('ips-top5-theme', themes[index]);
+  });
+
+  // Inicial (o desde localStorage)
+  // const saved = localStorage.getItem('ips-top5-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+
+  // Animar las barras al cargar
+  function animateBars() {
+    document.querySelectorAll('.card').forEach(card => {
+      const pct = getComputedStyle(card).getPropertyValue('--pct').trim();
+      const fill = card.querySelector('.fill');
+      if (fill && pct) {
+        fill.style.width = pct;
+      }
+    });
+  }
+
+  applyTheme();
+  animateBars();
+</script>
+</body>
+</html>

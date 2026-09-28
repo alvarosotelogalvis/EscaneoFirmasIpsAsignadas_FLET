@@ -125,8 +125,9 @@ class LoginView:
             self._set_error("Ingresa tu correo corporativo.")
             return
         email = raw if "@" in raw else f"{raw}@{self.auth_config.allowed_domain.lower()}"
-        if not self.auth_config.is_authorized(email):
-            self._set_error("Este correo no está autorizado para usar la aplicación.")
+        allowed, message = self.auth_config.check_login(email)
+        if not allowed:
+            self._set_error(message)
             return
 
         self._email = email

@@ -1,0 +1,281 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Comparativo de Barras Divergentes — Multitema</title>
+
+<style>
+  /* ================================
+     🎨 Temas con variables CSS
+     ================================ */
+  :root {
+    --bg: #ffffff;
+    --text: #1f2937;
+    --muted: #555;
+    --center: #e5e7eb;
+
+    --left-bg: #fbbf24;   /* Amarillo/izquierda */
+    --right-bg: #4f6cff;  /* Azul/derecha */
+
+    --bar-text: #ffffff;
+
+    --card-width: 1000px;
+    --row-height: 25px;
+    --bar-height: 18px;
+    --progress-height: 20px;
+    --radius: 4px;
+  }
+
+  /* 🌙 Oscuro */
+  body.dark {
+    --bg: #0f141c;
+    --text: #e6edf3;
+    --muted: #9aa5b1;
+    --center: #223043;
+
+    --left-bg: #ffb061;   /* naranja suave */
+    --right-bg: #7aa2ff;  /* azul claro */
+
+    --bar-text: #0d1320;
+  }
+
+  /* 🌊 Azul corporativo */
+  body.blue {
+    --bg: #e8f0ff;
+    --text: #0f172a;
+    --muted: #334155;
+    --center: #cdd9f5;
+
+    --left-bg: #f59e0b;   /* dorado intenso */
+    --right-bg: #2563eb;  /* azul corporativo */
+
+    --bar-text: #ffffff;
+  }
+
+  /* ================================
+     🧱 Estilo base
+     ================================ */
+  html, body {
+    margin: 0;
+    padding: 0;
+    font-family: Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    transition: background .25s ease, color .25s ease;
+  }
+
+  /* Botón de tema */
+  .theme-toggle {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    background: #fff;
+    color: #0f172a;
+    border: 1px solid #e5e7eb;
+    padding: 10px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.15);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all .25s ease;
+    z-index: 10;
+  }
+  body.dark .theme-toggle {
+    background: #111822;
+    color: #e6edf3;
+    border-color: #1f2a36;
+    box-shadow: 0 8px 20px rgba(0,0,0,.45);
+  }
+  body.blue .theme-toggle {
+    background: #f8fbff;
+    color: #0f172a;
+    border-color: #cdd9f5;
+    box-shadow: 0 8px 20px rgba(30,64,175,.25);
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* Contenedor del gráfico */
+  .chart {
+    width: var(--card-width);
+    max-width: 95vw;
+    margin: 40px auto;
+  }
+
+  /* Título */
+  .title {
+    text-align: center;
+    font-size: 22px;
+    font-weight: bold;
+    margin-bottom: 30px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    height: var(--row-height);
+    margin: 0;
+  }
+
+  /* Etiquetas laterales */
+  .desc-left,
+  .desc-right {
+    width: 150px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .desc-left {
+    text-align: right;
+    padding-right: 10px;
+  }
+
+  .desc-right {
+    text-align: left;
+    padding-left: 10px;
+  }
+
+  /* Área de barras */
+  .bars {
+    flex: 1;
+    position: relative;
+    height: var(--progress-height);
+  }
+
+  /* Línea central */
+  .center-line {
+    position: absolute;
+    left: 50%;
+    top: -12px;
+    bottom: -12px;
+    width: 2px;
+    background: var(--center);
+    transition: background .25s ease;
+  }
+
+  /* Barra base */
+  .bar {
+    position: absolute;
+    height: var(--bar-height);
+    border-radius: var(--radius);
+    display: flex;
+    align-items: center;
+    font-size: 11px;
+    font-weight: bold;
+    color: var(--bar-text);
+    padding: 0 6px;
+    white-space: nowrap;
+    transition: background .25s ease, color .25s ease, width .35s ease;
+  }
+
+  /* Barra izquierda */
+  .left {
+    right: 50%;
+    background: var(--left-bg);
+    justify-content: flex-end;
+  }
+
+  /* Barra derecha */
+  .right {
+    left: 50%;
+    background: var(--right-bg);
+  }
+</style>
+</head>
+<body class="light">
+
+<!-- Botón de tema -->
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">🎨 Tema: Claro</button>
+
+<div class="chart">
+
+  <div class="title">Sistemas operativos obsoletos</div>
+
+  <div class="row">
+    <div class="desc-left">Incidentes Críticos</div>
+    <div class="bars">
+      <div class="center-line"></div>
+      <div class="bar left" style="width: 160px;">-160</div>
+      <div class="bar right" style="width: 220px;">220</div>
+    </div>
+    <div class="desc-right">Casos Resueltos</div>
+  </div>
+
+  <div class="row">
+    <div class="desc-left">Eventos Pendientes</div>
+    <div class="bars">
+      <div class="center-line"></div>
+      <div class="bar left" style="width: 120px;">-120</div>
+      <div class="bar right" style="width: 180px;">180</div>
+    </div>
+    <div class="desc-right">Eventos Cerrados</div>
+  </div>
+
+  <div class="row">
+    <div class="desc-left">Riesgos Detectados</div>
+    <div class="bars">
+      <div class="center-line"></div>
+      <div class="bar left" style="width: 90px;">-90</div>
+      <div class="bar right" style="width: 140px;">140</div>
+    </div>
+    <div class="desc-right">Riesgos Mitigados</div>
+  </div>
+
+  <div class="row">
+    <div class="desc-left">Fallos Reportados</div>
+    <div class="bars">
+      <div class="center-line"></div>
+      <div class="bar left" style="width: 200px;">-200</div>
+      <div class="bar right" style="width: 160px;">160</div>
+    </div>
+    <div class="desc-right">Fallos Corregidos</div>
+  </div>
+
+  <div class="row">
+    <div class="desc-left">Alertas Activas</div>
+    <div class="bars">
+      <div class="center-line"></div>
+      <div class="bar left" style="width: 140px;">-140</div>
+      <div class="bar right" style="width: 200px;">200</div>
+    </div>
+    <div class="desc-right">Alertas Cerradas</div>
+  </div>
+
+</div>
+
+<!-- ================================
+     JS: alternar temas (claro, oscuro, azul)
+     ================================ -->
+<script>
+  const btn = document.getElementById('themeBtn');
+  const themes = ['light', 'dark', 'blue'];
+  let index = 0;
+
+  function applyTheme() {
+    document.body.classList.remove('light', 'dark', 'blue');
+    document.body.classList.add(themes[index]);
+
+    btn.textContent =
+      themes[index] === 'light' ? '🎨 Tema: Claro' :
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Para recordar preferencia:
+    // localStorage.setItem('divergent-theme', themes[index]);
+  });
+
+  // Inicial (o desde localStorage)
+  // const saved = localStorage.getItem('divergent-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+  applyTheme();
+</script>
+
+</body>
+</html>

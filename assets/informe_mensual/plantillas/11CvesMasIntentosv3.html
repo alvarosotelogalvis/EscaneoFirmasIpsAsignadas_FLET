@@ -1,0 +1,481 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Top 3 CVE por Línea de Negocio — Server & Workload Protection</title>
+  <style>
+    /* ============================
+       Tema moderno minimalista
+       ============================ */
+    :root {
+      --bg: #ffffff;
+      --surface: #ffffff;
+      --text: #121212;
+      --muted: #5f6b7a;
+      --border: #e6e8eb;
+      --shadow-sm: 0 4px 12px rgba(0,0,0,0.06);
+      --shadow-md: 0 10px 24px rgba(0,0,0,0.10);
+      --radius-md: 14px;
+      --radius-sm: 12px;
+      --accent: #2c7be5;
+
+      /* Paleta de severidad con gradientes sutiles */
+      --sev-critica-1: #8B0000;
+      --sev-critica-2: #B22222;
+      --sev-alta-1:    #D32F2F;
+      --sev-alta-2:    #E53935;
+      --sev-media-1:   #F57C00;
+      --sev-media-2:   #FB8C00;
+      --sev-baja-1:    #388E3C;
+      --sev-baja-2:    #43A047;
+    }
+
+    [data-theme="dark"] {
+      --bg: #0f141c;
+      --surface: #111822;
+      --text: #e6edf3;
+      --muted: #9aa5b1;
+      --border: #1f2a36;
+      --shadow-sm: 0 6px 16px rgba(0,0,0,0.35);
+      --shadow-md: 0 16px 36px rgba(0,0,0,0.45);
+      --accent: #7aa2ff;
+    }
+
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Noto Sans";
+      margin: 0;
+      padding: 0;
+      line-height: 1.35;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    .page {
+      max-width: 1200px;
+      margin: 24px auto 64px;
+      padding: 0 20px;
+    }
+
+    /* Header */
+    .header { display: grid; gap: 10px; margin-bottom: 16px; }
+    .title { font-size: clamp(22px, 4vw, 30px); font-weight: 800; letter-spacing: .2px; }
+    .subtitle { font-size: 14px; color: var(--muted); }
+
+    /* Toolbar */
+    .toolbar {
+      display: grid;
+      grid-template-columns: 1fr auto auto auto;
+      gap: 10px;
+      align-items: center;
+      margin: 14px 0 24px;
+    }
+    .input, .select, .btn {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 10px 12px;
+      font-size: 13px;
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+      transition: border-color .15s ease, box-shadow .15s ease, transform .15s ease;
+    }
+    .btn { display: inline-flex; gap: 8px; align-items: center; cursor: pointer; user-select: none; }
+    .btn:hover { transform: translateY(-1px); box-shadow: var(--shadow-md); }
+    .btn.secondary { background: transparent; }
+    .input:focus, .select:focus, .btn:focus {
+      outline: none;
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 25%, transparent);
+    }
+
+    /* Leyenda */
+    .legend {
+      display: flex; gap: 16px; align-items: center; flex-wrap: wrap;
+      margin: 6px 0 22px;
+    }
+    .legend-item {
+      display: inline-flex; gap: 8px; align-items: center;
+      font-size: 12px; color: var(--muted);
+      padding: 6px 10px; border: 1px solid var(--border);
+      border-radius: 999px; background: var(--surface);
+    }
+    .dot { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(0,0,0,0.06); box-shadow: inset 0 1px 2px rgba(0,0,0,0.05); }
+
+    /* Grid de LOB */
+    .lob-grid { display: grid; grid-template-columns: repeat(2, minmax(300px, 1fr)); gap: 24px; }
+    @media (max-width: 900px) { .lob-grid { grid-template-columns: 1fr; } }
+
+    /* Tarjeta LOB */
+    .lob-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      box-shadow: var(--shadow-md);
+      padding: 16px;
+    }
+    .lob-header {
+      display: grid; grid-template-columns: 1fr auto;
+      align-items: baseline; gap: 10px;
+      margin-bottom: 14px; padding-bottom: 10px;
+      border-bottom: 1px dashed var(--border);
+    }
+    .lob-name { font-size: 18px; font-weight: 700; }
+    .lob-meta { font-size: 12px; color: var(--muted); }
+
+    /* Métricas LOB */
+    .lob-metrics { display: flex; gap: 10px; align-items: center; margin: 4px 0 12px; }
+    .metric { font-size: 12px; color: var(--muted); padding: 6px 10px; border: 1px solid var(--border); border-radius: 999px; }
+    .progress {
+      position: relative; flex: 1; height: 8px;
+      background: color-mix(in oklab, var(--border) 65%, transparent);
+      border-radius: 999px; overflow: hidden; border: 1px solid var(--border);
+    }
+    .progress-bar {
+      position: absolute; height: 100%; left: 0; top: 0;
+      background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 50%, #75e1ff));
+      border-radius: 999px; transition: width .4s ease;
+    }
+
+    /* Grid CVE */
+    .cve-grid { display: grid; grid-template-columns: repeat(3, minmax(160px, 1fr)); gap: 12px; }
+    @media (max-width: 700px) { .cve-grid { grid-template-columns: 1fr; } }
+
+    /* Tarjeta CVE con franja vertical izquierda y sombra coloreada */
+    .cve-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 12px 12px 12px 16px; /* espacio extra lado izquierdo */
+      background: var(--surface);
+      display: grid; gap: 8px;
+      transition: transform .15s ease, box-shadow .15s ease;
+      position: relative; overflow: clip;
+      box-shadow: var(--shadow-sm);
+    }
+    .cve-card::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 6px; /* franja vertical */
+      background: var(--border); /* se sobreescribe por severidad */
+    }
+    .cve-card:hover { transform: translateY(-2px); }
+
+    /* Severidad: franja izquierda y sombra tonal */
+    .cve-card.sev-critica::before { background: linear-gradient(180deg, var(--sev-critica-1), var(--sev-critica-2)); }
+    .cve-card.sev-alta::before    { background: linear-gradient(180deg, var(--sev-alta-1),    var(--sev-alta-2)); }
+    .cve-card.sev-media::before   { background: linear-gradient(180deg, var(--sev-media-1),   var(--sev-media-2)); }
+    .cve-card.sev-baja::before    { background: linear-gradient(180deg, var(--sev-baja-1),    var(--sev-baja-2)); }
+
+    .cve-card.sev-critica { box-shadow: 0 8px 22px color-mix(in oklab, var(--sev-critica-2) 30%, transparent); }
+    .cve-card.sev-alta    { box-shadow: 0 8px 22px color-mix(in oklab, var(--sev-alta-2) 28%, transparent); }
+    .cve-card.sev-media   { box-shadow: 0 8px 22px color-mix(in oklab, var(--sev-media-2) 26%, transparent); }
+    .cve-card.sev-baja    { box-shadow: 0 8px 22px color-mix(in oklab, var(--sev-baja-2) 24%, transparent); }
+
+    /* Contenido CVE */
+    .cve-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
+    .cve-id { font-weight: 700; font-size: 14px; letter-spacing: .2px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 12px; padding: 6px 10px; border-radius: 999px;
+      color: #fff; font-weight: 700; width: fit-content;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.08);
+    }
+    .badge.sev-critica { background: linear-gradient(90deg, var(--sev-critica-1), var(--sev-critica-2)); }
+    .badge.sev-alta    { background: linear-gradient(90deg, var(--sev-alta-1),    var(--sev-alta-2)); }
+    .badge.sev-media   { background: linear-gradient(90deg, var(--sev-media-1),   var(--sev-media-2)); }
+    .badge.sev-baja    { background: linear-gradient(90deg, var(--sev-baja-1),    var(--sev-baja-2)); }
+
+    .attempts { font-size: 13px; color: var(--muted); }
+    .sparkline {
+      height: 26px;
+      background:
+        radial-gradient(circle at 2px 100%, color-mix(in oklab, var(--accent) 30%, transparent) 25%, transparent 26%) 0 0 / 10px 100% repeat-x,
+        linear-gradient(180deg, transparent 60%, color-mix(in oklab, var(--accent) 15%, transparent) 0) 0 0 / 100% 100% no-repeat;
+      border-radius: 6px; border: 1px dashed var(--border);
+    }
+
+    /* Tooltip */
+    .tooltip {
+      position: absolute; bottom: 8px; right: 8px;
+      font-size: 11px; color: var(--muted); background: var(--surface);
+      border: 1px solid var(--border); border-radius: 999px;
+      padding: 4px 8px; opacity: 0; transform: translateY(3px);
+      transition: opacity .15s ease, transform .15s ease; pointer-events: none;
+    }
+    .cve-card:hover .tooltip { opacity: 1; transform: translateY(0); }
+
+    /* Densidad compacta */
+    .compact .lob-card { padding: 12px; }
+    .compact .cve-card { padding: 10px 10px 10px 14px; }
+    .compact .cve-grid { gap: 10px; }
+
+    /* Footer e impresión */
+    .footer { margin-top: 28px; color: var(--muted); font-size: 12px; text-align: right; }
+    @media print {
+      .toolbar, .legend { display: none !important; }
+      .page { margin: 0; }
+      .lob-card { box-shadow: none; }
+      .footer { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page" id="page">
+    <header class="header">
+      <div class="title">Top 3 CVE por Línea de Negocio</div>
+      <div class="subtitle">Detecciones de intentos de explotación — Agente Server & Workload Protection</div>
+
+      <!-- Leyenda de criticidad -->
+      <div class="legend" aria-label="Leyenda de criticidad por color">
+        <span class="legend-item"><span class="dot" style="background: var(--sev-critica-1)"></span> Crítica</span>
+        <span class="legend-item"><span class="dot" style="background: var(--sev-alta-1)"></span> Alta</span>
+        <span class="legend-item"><span class="dot" style="background: var(--sev-media-1)"></span> Media</span>
+        <span class="legend-item"><span class="dot" style="background: var(--sev-baja-1)"></span> Baja</span>
+      </div>
+    </header>
+
+    <!-- Barra de herramientas -->
+    <section class="toolbar" role="toolbar" aria-label="Controles de visualización">
+      <input id="search" class="input" type="search" placeholder="Buscar CVE (p. ej. CVE-2024-12345)" aria-label="Buscar CVE" />
+      <select id="sort" class="select" aria-label="Ordenar">
+        <option value="desc">Ordenar por intentos (desc)</option>
+        <option value="asc">Ordenar por intentos (asc)</option>
+        <option value="cve">Ordenar por CVE (A–Z)</option>
+      </select>
+      <button id="density" class="btn secondary" aria-pressed="false" aria-label="Alternar densidad">Densidad compacta</button>
+      <button id="theme" class="btn" aria-pressed="false" aria-label="Alternar tema">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9c0-4.97-4.03-9-9-9Z" stroke="currentColor" stroke-width="2"/></svg>
+        Tema claro/oscuro
+      </button>
+    </section>
+
+    <!-- Contenedor dinámico de LOB -->
+    <section id="lob-container" class="lob-grid" aria-live="polite"></section>
+
+    <div class="footer">
+      Fuente: Detecciones del agente Server & Workload Protection • UI con franja vertical y sombra por severidad
+    </div>
+  </main>
+
+  <script>
+    /**
+     * ====================================
+     *   DATOS DE EJEMPLO (EDITA)
+     * ====================================
+     * Por LOB: { lob, items: [{ cve, intentos, severidad }] }
+     * Severidad: 'critica' | 'alta' | 'media' | 'baja'
+     */
+    const DATA = [
+      {
+        lob: "Finanzas",
+        items: [
+          { cve: "CVE-2024-12345", intentos: 128, severidad: "critica" },
+          { cve: "CVE-2025-00021", intentos: 97,  severidad: "alta"    },
+          { cve: "CVE-2023-45678", intentos: 45,  severidad: "media"   },
+          { cve: "CVE-2019-0708",  intentos: 22,  severidad: "alta"    }, // ejemplo adicional
+          { cve: "CVE-2017-0144",  intentos: 12,  severidad: "baja"    }, // baja presente
+        ],
+      },
+      {
+        lob: "Operaciones",
+        items: [
+          { cve: "CVE-2024-56789", intentos: 112, severidad: "alta"    },
+          { cve: "CVE-2022-09876", intentos: 77,  severidad: "media"   },
+          { cve: "CVE-2025-11111", intentos: 18,  severidad: "baja"    },
+          { cve: "CVE-2021-26855", intentos: 30,  severidad: "alta"    },
+          { cve: "CVE-2023-12301", intentos: 140, severidad: "critica" }, // crítica presente
+        ],
+      },
+      {
+        lob: "Comercial",
+        items: [
+          { cve: "CVE-2021-34211", intentos: 63,  severidad: "alta"    },
+          { cve: "CVE-2024-22222", intentos: 41,  severidad: "media"   },
+          { cve: "CVE-2020-99999", intentos: 15,  severidad: "baja"    },
+          { cve: "CVE-2023-23397", intentos: 28,  severidad: "alta"    },
+          { cve: "CVE-2022-41040", intentos: 52,  severidad: "critica" },
+        ],
+      },
+      {
+        lob: "Tecnología",
+        items: [
+          { cve: "CVE-2025-54321", intentos: 204, severidad: "critica" },
+          { cve: "CVE-2023-10001", intentos: 88,  severidad: "alta"    },
+          { cve: "CVE-2022-77777", intentos: 36,  severidad: "media"   },
+          { cve: "CVE-2020-1472",  intentos: 54,  severidad: "alta"    },
+          { cve: "CVE-2018-11776", intentos: 10,  severidad: "baja"    },
+        ],
+      },
+    ];
+
+    /* ============================
+       Utilidades
+       ============================ */
+    const severityClass = (sev) => {
+      switch ((sev || "").toLowerCase()) {
+        case "critica": return "sev-critica";
+        case "alta":    return "sev-alta";
+        case "media":   return "sev-media";
+        case "baja":    return "sev-baja";
+        default:        return "sev-media";
+      }
+    };
+    const toLabel = (sev) => (sev || "").charAt(0).toUpperCase() + (sev || "").slice(1);
+
+    const sorters = {
+      desc: (a, b) => (b.intentos || 0) - (a.intentos || 0),
+      asc:  (a, b) => (a.intentos || 0) - (b.intentos || 0),
+      cve:  (a, b) => String(a.cve).localeCompare(String(b.cve), "es"),
+    };
+
+    const topN = (arr, n = 3, sort = "desc") => [...arr].sort(sorters[sort]).slice(0, n);
+    const fmt = (v) => Number(v || 0).toLocaleString("es-CO");
+    const totalAttemptsInLob = (items) => items.reduce((acc, i) => acc + (i.intentos || 0), 0);
+
+    /* ============================
+       Estado UI
+       ============================ */
+    const state = { search: "", sort: "desc", compact: false, theme: "light" };
+
+    /* ============================
+       Render principal
+       ============================ */
+    const lobContainer = document.getElementById("lob-container");
+
+    const render = () => {
+      lobContainer.innerHTML = "";
+
+      DATA.forEach(({ lob, items }) => {
+        const filtered = items.filter(i =>
+          (state.search || "").trim().length === 0 ||
+          String(i.cve).toLowerCase().includes(state.search.toLowerCase())
+        );
+        if (filtered.length === 0) return;
+
+        const totalInLob = totalAttemptsInLob(filtered);
+        const top3 = topN(filtered, 3, state.sort);
+        const topSum = top3.reduce((a, i) => a + (i.intentos || 0), 0);
+
+        // Tarjeta LOB
+        const card = document.createElement("article");
+        card.className = "lob-card";
+        card.setAttribute("aria-label", `Línea de negocio ${lob}`);
+
+        // Header LOB
+        const header = document.createElement("div");
+        header.className = "lob-header";
+
+        const name = document.createElement("div");
+        name.className = "lob-name";
+        name.textContent = lob;
+
+        const meta = document.createElement("div");
+        meta.className = "lob-meta";
+        meta.textContent = "Top 3 CVE por intentos detectados";
+
+        header.appendChild(name);
+        header.appendChild(meta);
+
+        // Métricas LOB
+        const metrics = document.createElement("div");
+        metrics.className = "lob-metrics";
+
+        const totalBadge = document.createElement("div");
+        totalBadge.className = "metric";
+        totalBadge.textContent = `Intentos totales: ${fmt(totalInLob)}`;
+
+        const progressWrap = document.createElement("div");
+        progressWrap.className = "progress";
+        const progressBar = document.createElement("div");
+        progressBar.className = "progress-bar";
+        progressBar.style.width = `${Math.min(100, Math.round((topSum / Math.max(totalInLob, 1)) * 100))}%`;
+        progressBar.setAttribute("role", "progressbar");
+        progressBar.setAttribute("aria-valuemin", "0");
+        progressBar.setAttribute("aria-valuemax", "100");
+        progressBar.setAttribute("aria-valuenow", String(Math.round((topSum / Math.max(totalInLob, 1)) * 100)));
+        progressBar.setAttribute("aria-label", "Cobertura del Top 3 frente al total de intentos");
+
+        progressWrap.appendChild(progressBar);
+        metrics.appendChild(totalBadge);
+        metrics.appendChild(progressWrap);
+
+        // Grid CVE
+        const grid = document.createElement("div");
+        grid.className = "cve-grid";
+
+        top3.forEach(({ cve, intentos, severidad }) => {
+          const c = document.createElement("div");
+          c.className = `cve-card ${severityClass(severidad)}`;
+          c.setAttribute("role", "group");
+          c.setAttribute("aria-label", `${cve}, severidad ${severidad}, intentos ${fmt(intentos)}`);
+
+          // fila cabecera: CVE + badge
+          const row = document.createElement("div");
+          row.className = "cve-row";
+
+          const id = document.createElement("div");
+          id.className = "cve-id";
+          id.textContent = cve;
+
+          const badge = document.createElement("div");
+          const sevCls = severityClass(severidad);
+          badge.className = `badge ${sevCls}`;
+          badge.textContent = toLabel(severidad);
+
+          row.appendChild(id);
+          row.appendChild(badge);
+
+          const attempts = document.createElement("div");
+          attempts.className = "attempts";
+          attempts.textContent = `Intentos de intrusión: ${fmt(intentos)}`;
+
+          const spark = document.createElement("div");
+          spark.className = "sparkline";
+          spark.setAttribute("aria-hidden", "true");
+
+          const tip = document.createElement("div");
+          tip.className = "tooltip";
+          tip.textContent = "Franja vertical y sombra tonal según criticidad";
+
+          c.appendChild(row);
+          c.appendChild(attempts);
+          c.appendChild(spark);
+          c.appendChild(tip);
+
+          grid.appendChild(c);
+        });
+
+        card.appendChild(header);
+        card.appendChild(metrics);
+        card.appendChild(grid);
+        lobContainer.appendChild(card);
+      });
+
+      // Densidad / Tema
+      document.getElementById("page").classList.toggle("compact", state.compact);
+      document.documentElement.setAttribute("data-theme", state.theme === "dark" ? "dark" : "light");
+      document.getElementById("theme").setAttribute("aria-pressed", String(state.theme === "dark"));
+      document.getElementById("density").setAttribute("aria-pressed", String(state.compact));
+    };
+
+    /* ============================
+       Interacciones toolbar
+       ============================ */
+    const $search = document.getElementById("search");
+    const $sort = document.getElementById("sort");
+    const $density = document.getElementById("density");
+    const $theme = document.getElementById("theme");
+
+    $search.addEventListener("input", (e) => { state.search = e.target.value || ""; render(); });
+    $sort.addEventListener("change", (e) => { state.sort = e.target.value || "desc"; render(); });
+    $density.addEventListener("click", () => { state.compact = !state.compact; render(); });
+    $theme.addEventListener("click", () => { state.theme = state.theme === "dark" ? "light" : "dark"; render(); });
+
+    render();
+  </script>
+</body>
+</html>

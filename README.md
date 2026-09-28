@@ -25,10 +25,11 @@ EscaneoFirmasIpsAsignadas_FLET/
 │   ├── clients.example.json    # Plantilla de ejemplo (sí se versiona)
 │   ├── clients.json            # Clientes reales (NO se versiona, texto plano)
 │   ├── auth_config.example.json # Plantilla de ejemplo (sí se versiona)
-│   └── auth_config.json        # Credenciales del tenant + lista blanca (NO se versiona, texto plano)
-├── assets/                     # Logos usados en el encabezado
-├── cache/                      # rules_<cliente>.json / groups_<cliente>.json (generado)
-├── output/                     # Reportes .xlsx generados (generado)
+│   ├── auth_config.json        # Credenciales del tenant + lista blanca (NO se versiona, texto plano)
+│   └── monthly_report.json     # Ruta local al checklist del informe mensual (NO se versiona)
+├── assets/                     # Logos del encabezado + informe_mensual/plantillas/ (HTML de las vistas)
+├── cache/                      # rules_<cliente>.json / groups_<cliente>.json / informe_mensual/ (generado)
+├── output/                     # Reportes .xlsx generados + informe_mensual/*.html (generado)
 └── src/
     ├── app.py                  # Controlador principal: arma la UI y conecta acciones
     ├── config.py                # Carga/guarda clientes (Client, ClientStore)
@@ -38,11 +39,13 @@ EscaneoFirmasIpsAsignadas_FLET/
     │   ├── trendmicro_api.py    # Cliente HTTP de la API de Trend Micro
     │   ├── report_builder.py    # Construcción de los Excel de salida
     │   ├── graph_mailer.py      # Envío del OTP por correo vía Microsoft Graph
-    │   └── otp_service.py       # Generación/verificación de códigos OTP (en memoria)
+    │   ├── otp_service.py       # Generación/verificación de códigos OTP (en memoria)
+    │   └── monthly/             # Informe mensual: checklist, histórico de KPIs, plantillas, vistas
     ├── ui/
     │   ├── components.py        # Tarjetas, chips y widgets reutilizables
     │   ├── log_panel.py         # Panel de actividad con historial de eventos
     │   ├── clients_dialog.py    # Diálogo para alta/baja de clientes
+    │   ├── monthly_report_view.py # Pantalla del módulo Informe mensual
     │   └── login_view.py        # Pantalla de login (correo + OTP)
     └── utils/
         └── paths.py             # Resolución de rutas (dev vs. .exe empaquetado)
@@ -77,6 +80,27 @@ python main.py
 
 El panel **Actividad** muestra el detalle de cada paso (éxito, advertencias o errores).
 
+### Informe mensual
+
+Módulo del menú lateral que reemplaza, vista por vista, al antiguo portal Flask del informe
+mensual SWP (`ProyNuevoInformeMensualSWP`). Cada vista se genera por separado a partir de su
+plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador; el HTML queda en
+`output/informe_mensual/`.
+
+1. **Datos de origen**: por defecto se usa la misma ruta que el portal original, la biblioteca de
+   SharePoint sincronizada por OneDrive:
+   `%USERPROFILE%\Interlan\Linea TrendMicro - Key_pass\AlvaroSotelo\PYTHON_AutInformeMensualWSPBancolombia\Checklist CWS Global.xlsx`,
+   y el checklist se carga solo al entrar al módulo. **Seleccionar** permite usar otro archivo
+   (se recuerda en `config/monthly_report.json`; **Usar ruta por defecto** lo revierte). La
+   primera lectura del Excel puede tardar alrededor de un minuto; mientras el archivo no cambie,
+   las siguientes salen del caché (`cache/informe_mensual/checklist.pkl`) en un par de segundos.
+   La casilla "Leer el checklist directamente desde SharePoint" está deshabilitada: queda
+   reservada para leerlo vía Microsoft Graph más adelante.
+2. **Importar histórico anterior** (una sola vez): trae el `historial_kpis.json` del portal
+   anterior para que las vistas puedan compararse contra los meses previos.
+3. Ajusta el **periodo** (por defecto, el mes anterior completo) y pulsa **Generar** en la vista
+   que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
+
 ## Autenticación
 
 Antes de llegar a la pantalla principal, la app pide iniciar sesión:
@@ -92,9 +116,12 @@ Antes de llegar a la pantalla principal, la app pide iniciar sesión:
 
 ### Roles: admin vs. usuario normal
 
-Además de `authorized_users` (quién puede entrar a la app), `config/auth_config.json` tiene
-`admin_users`: los correos que, además de poder entrar, tienen rol de administrador. Todo
-usuario en `admin_users` **debe** estar también en `authorized_users` para poder loguearse.
+`authorized_users` (usuarios normales) y `admin_users` (administradores) son **mutuamente
+excluyentes**: un correo vive en una sola de las dos listas a la vez, nunca en ambas. Estar en
+`admin_users` ya implica poder loguearse (no hace falta repetir el correo en `authorized_users`).
+Cambiar el rol de alguien lo *mueve* de una lista a la otra; eliminarlo lo saca de ambas de forma
+definitiva. Desde la app, todo esto se hace con el botón **Gestionar autenticación** (ver más
+abajo) — no hace falta editar el JSON a mano para esto.
 
 Los botones **Gestionar autenticación** y **Gestionar clientes** (con las API keys de Trend
 Micro) solo están habilitados para quien tiene rol admin; a un usuario normal le aparecen
@@ -102,9 +129,51 @@ deshabilitados con un tooltip indicándolo. El resto de la app (actualizar regla
 reportes de firmas y recomendaciones) está disponible para cualquier usuario autorizado, sea
 admin o no.
 
-Igual que `authorized_users`, por ahora `admin_users` no se edita desde la app: se agrega a mano
-en `config/auth_config.json`, que se guarda en texto plano (ver [Seguridad](#seguridad)), y el
-cambio queda disponible en el siguiente arranque.
+Como red de seguridad, dos correos (`alvarosg@interlan.com.co` y `diegosa@interlan.com.co`) están
+hardcodeados en `FALLBACK_ADMIN_EMAILS` (`src/auth_config.py`) y **siempre** pueden loguearse
+como admin, pase lo que pase en el JSON o con los hashes de abajo. Sin esto, un `admin_users`
+corrupto podría dejar a la app sin ningún admin capaz de arreglarlo.
+
+### Gestionar usuarios y roles desde la app
+
+Dentro de **Gestionar autenticación** (solo admins), además de rotar las credenciales del
+tenant:
+
+- **Agregar usuario o cambiar rol**: escribe un correo (nuevo o existente) y marca si debe ser
+  administrador; un solo botón sirve tanto para dar de alta a alguien nuevo como para
+  ascender/degradar a quien ya estaba.
+- Cada usuario de la lista tiene una flecha para ascender/quitarle el rol admin, y un ícono de
+  papelera para **eliminarlo definitivamente** (ya no podrá loguearse hasta que se vuelva a
+  agregar).
+
+### Integridad de `authorized_users` y `admin_users`
+
+Como ambas listas viven en texto plano junto al `.exe` de cada usuario, cualquiera con acceso a
+su propia instalación podría editarlas a mano (por ejemplo, para auto-asignarse el rol de admin).
+Para detectarlo, `config/auth_config.json` guarda `users_hash` y `admin_hash`: un hash de cada
+lista combinada con una clave fija en el código (`INTEGRITY_KEY` en `src/auth_config.py`, **no**
+en el JSON). En cada intento de login, la app recalcula el hash **de la lista a la que pertenece
+ese correo** y lo compara contra el guardado:
+
+- Si el correo está en `admin_users` y `admin_hash` no coincide, se le niega el login (aunque
+  `users_hash` esté perfecto) — salvo que sea uno de los `FALLBACK_ADMIN_EMAILS` de arriba.
+- Si está en `authorized_users` y `users_hash` no coincide, se le niega el login igual, sin
+  afectar a los admins.
+
+Es decir, un hash corrupto solo bloquea a quienes pertenecen a esa lista, no a todo el mundo.
+
+Si agregaste, ascendiste, degradaste o eliminaste usuarios **desde la app**, esto nunca pasa: el
+propio botón recalcula y guarda el hash correcto en el mismo paso. Este mecanismo solo se activa
+si alguien edita `config/auth_config.json` a mano por fuera de la app. Para hacerlo de todas
+formas:
+
+1. Edita la lista correspondiente en `config/auth_config.json`.
+2. Borra el valor de `users_hash` y/o `admin_hash` (déjalo en `""`) según qué lista cambiaste.
+3. Abre la app: al no encontrar un hash guardado para esa lista, adopta el estado actual como
+   línea base y lo vuelve a calcular automáticamente.
+
+Si el login se bloquea por este motivo sin que hayas hecho un cambio intencional, alguien editó
+esa lista a mano sin pasar por este procedimiento — revisa el archivo antes de repetir el paso 2.
 
 ### Configurar `config/auth_config.json`
 
@@ -129,13 +198,16 @@ tanto la plantilla como el archivo real se guardan en texto plano, sin cifrar (v
 - `admin_users` es el subconjunto de `authorized_users` con rol de administrador (ver
   [Roles: admin vs. usuario normal](#roles-admin-vs-usuario-normal)).
 - `sender_email` es el buzón desde el que se enviarán los correos con el OTP.
+- No hace falta incluir `users_hash`/`admin_hash` al crear el archivo por primera vez: la app los
+  calcula solos en el primer arranque (ver
+  [Integridad de authorized_users y admin_users](#integridad-de-authorized_users-y-admin_users)).
 
 Para rotar el `client_secret` (expira periódicamente en Azure AD), el `tenant_id` o el
 `client_id` después de ese primer arranque, no hace falta editar el JSON a mano: usa el botón
-**Gestionar autenticación** en la pantalla principal. `sender_email`, `allowed_domain` y la
-lista `authorized_users` se muestran ahí como referencia, pero por el momento son fijos y no se
-editan desde la app (se siguen editando a mano en `config/auth_config.json`, como se explica
-arriba).
+**Gestionar autenticación** en la pantalla principal. `sender_email`, `allowed_domain` y las
+listas `authorized_users`/`admin_users` se muestran ahí como referencia, pero por el momento son
+fijas y no se editan desde la app (se siguen editando a mano en `config/auth_config.json`, como
+se explica arriba).
 
 ### App Registration en Azure AD (tenant de Interlan)
 

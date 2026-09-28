@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Estado de Consola</title>
+
+<style>
+  body {
+    background: #f5f6fa;
+    font-family: Arial, sans-serif;
+    padding: 40px;
+    color: #0f172a;
+  }
+
+  .titulo-principal {
+    text-align: center;
+    font-size: 32px;
+    font-weight: bold;
+    margin-bottom: 30px;
+  }
+
+  .main-container {
+    max-width: 1100px;
+    margin: 0 auto;
+  }
+
+  .cards-container {
+    display: flex;
+    gap: 36px;              /* 🔥 Menos separación */
+    justify-content: center; /* 🔥 Centra juntas */
+    flex-wrap: wrap;
+  }
+
+  .card {
+    width: 260px;
+    background: #ffffff;
+    border: 1px solid #d1d5db;
+    border-radius: 12px;
+    padding: 14px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+  }
+
+  .card-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .badge {
+    font-size: 16px;
+    font-weight: bold;
+  }
+
+  .icon {
+    background: none;
+    font-size: 16px;
+    color: #3b82f6;
+  }
+
+  .title-row,
+  .amount-row {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 10px;
+  }
+
+  .title {
+    font-size: 13px;
+    color: #6b7280;
+  }
+
+  .amount {
+    font-size: 22px;
+    font-weight: 700;
+    color: #1f2937;
+  }
+
+  .amount.secondary {
+    font-size: 18px;
+    color: #6b7280;
+  }
+
+  .progress {
+    margin-top: 10px;
+    height: 4px;
+    background: #ddd;
+    border-radius: 6px;
+  }
+
+  .progress-bar {
+    height: 100%;
+    border-radius: 6px;
+  }
+
+  .green .progress-bar { background: #27ae60; }
+  .orange .progress-bar { background: #f2994a; }
+
+  .footer-title {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 20px;
+    font-weight: 700;
+    color: #111827;
+    border: none;
+    background: none;
+  }
+
+  
+.comentarios-container {
+  margin-top: 20px;
+  border: 1px solid #d1d5db; /* 🔥 igual que cards */
+  gap: 36px;
+}
+
+
+  .comentarios-container {
+    background: #ffffff;
+    padding: 20px;
+    border-radius: 12px;
+    margin: 20px 80px;
+    border: 1px solid #d1d5db;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+  }
+
+  .comentario {
+    margin-bottom: 10px;
+    font-size: 15px;
+  }
+
+</style>
+</head>
+
+<body>
+
+<div class="titulo-principal">
+  ⬛ Estado de consola
+</div>
+
+
+<div class="main-container">
+    <div class="cards-container">
+
+  <!-- CARD 1 -->
+  <div class="card green" id="Card1">
+    <div class="card-header">
+      <div id="PorcentajeCard1" class="badge">▲ 95%</div>
+      <div class="icon">🖥️</div>
+    </div>
+
+    <div class="title-row">
+      <div class="title">En buen estado</div>
+      <div class="title">Pendiente por gestión</div>
+    </div>
+
+    <div class="amount-row">
+      <div id="CuentaCard11" class="amount">2238</div>
+      <div id="CuentaCard12" class="amount secondary">98</div>
+    </div>
+
+    <div class="progress">
+      <div id="ProgresoCard1" class="progress-bar" style="width:95%"></div>
+    </div>
+
+    <h2 class="footer-title">Bancolombia</h2>
+  </div>
+
+  <!-- CARD 2 -->
+  <div class="card green" id="Card2">
+    <div class="card-header">
+      <div id="PorcentajeCard2" class="badge">▲ 97%</div>
+      <div class="icon">🖥️</div>
+    </div>
+
+    <div class="title-row">
+      <div class="title">En buen estado</div>
+      <div class="title">Pendiente por gestión</div>
+    </div>
+
+    <div class="amount-row">
+      <div id="CuentaCard21" class="amount">526</div>
+      <div id="CuentaCard22" class="amount secondary">14</div>
+    </div>
+
+    <div class="progress">
+      <div id="ProgresoCard2" class="progress-bar" style="width:97%"></div>
+    </div>
+
+    <h2 class="footer-title">BAES</h2>
+  </div>
+
+  <!-- CARD 3 -->
+  <div class="card orange" id="Card3">
+    <div class="card-header">
+      <div id="PorcentajeCard3" class="badge">▲ 89%</div>
+      <div class="icon">🖥️</div>
+    </div>
+    <div class="title-row">
+      <div class="title">En buen estado</div>
+      <div class="title">Pendiente por gestión</div>
+    </div>
+    <div class="amount-row">
+      <div id="CuentaCard31" class="amount">405</div>
+      <div id="CuentaCard32" class="amount secondary">46</div>
+    </div>
+    <div class="progress">
+      <div id="ProgresoCard3" class="progress-bar" style="width:89%"></div>
+    </div>
+    <h2 class="footer-title">BAM</h2>
+  </div>
+</div>
+<!-- ✅ COMENTARIOS DINÁMICOS -->
+<div class="comentarios-container">
+  <div id="ComentarioBAM" class="comentario">
+    - <strong>BAM:</strong> Actualmente tenemos 
+    <strong style="color:#f2994a;"><span id="ValorBAM">46</span></strong>
+    servidores en proceso de gestión, los cuales se están revisando con los respectivos analistas.
+  </div>
+  <div id="ComentarioBANISTMO" class="comentario">
+    - <strong>Baes:</strong> Actualmente tenemos 
+    <strong style="color:#f2994a;"><span id="ValorBANISTMO">14</span></strong>
+    servidores en proceso de gestión, pendientes por validar su estado offline.
+  </div>
+  <div id="ComentarioBANCOLOMBIA" class="comentario">
+    - <strong>Bancolombia:</strong> Actualmente se tienen 
+    <strong style="color:#f2994a;"><span id="ValorBANCOLOMBIA">98</span></strong>
+    servidores offline en proceso de gestión.
+  </div>
+</div>
+</div>
+
+</body>
+</html>

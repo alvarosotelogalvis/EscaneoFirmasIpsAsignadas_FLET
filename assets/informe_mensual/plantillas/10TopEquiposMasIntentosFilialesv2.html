@@ -1,0 +1,341 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Top 5 equipos con más intentos de intrusión contenidos • por línea de negocio</title>
+
+<style>
+  /* =========================================
+     🎨 Tema base (Oscuro corporativo) — tu estilo original
+     ========================================= */
+  :root{
+    /* Fondo y texto */
+    --bg:#0f1622;
+    --panel:#141c29;
+    --card:#1b2434;
+    --text:#eaf0f6;
+    --muted:#9fb0c6;
+    --border:#2c3a53;
+    --radius:14px;
+    --gap:16px;
+
+    /* Acentos por negocio */
+    --accent-l1:#5F6CFF; /* Banca Digital */
+    --accent-l2:#1de9b6; /* Retail eCommerce */
+    --accent-l3:#ff6e40; /* Salud */
+    --accent-l4:#43A047; /* Logística */
+  }
+
+  /* 🌞 Tema claro: reinterpreta las variables */
+  body.light {
+    --bg:#f5f6fa;
+    --panel:#ffffff;
+    --card:#ffffff;
+    --text:#111827;
+    --muted:#64748b;
+    --border:#e5e7eb;
+
+    --accent-l1:#2563eb;
+    --accent-l2:#0ea5e9;
+    --accent-l3:#f59e0b;
+    --accent-l4:#22c55e;
+  }
+
+  /* 🌊 Tema azul corporativo */
+  body.blue {
+    --bg:#e8f0ff;
+    --panel:#f8fbff;
+    --card:#ffffff;
+    --text:#0f172a;
+    --muted:#334155;
+    --border:#cdd9f5;
+
+    --accent-l1:#1e40af;
+    --accent-l2:#0ea5e9;
+    --accent-l3:#7c4dff;
+    --accent-l4:#22c55e;
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    font-family:"Segoe UI", Roboto, Arial, sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    min-height:100vh;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    padding:28px;
+    transition: background .25s ease, color .25s ease;
+  }
+
+  .wrap{
+    width:100%;
+    max-width:1200px;
+    background:var(--panel);
+    border-radius:16px;
+    box-shadow:0 20px 40px rgba(0,0,0,.35);
+    overflow:hidden;
+    transition: background .25s ease, box-shadow .25s ease;
+  }
+
+  header{
+    padding:16px 18px 10px;
+    border-bottom:1px solid rgba(255,255,255,.08);
+  }
+  body.light header { border-bottom-color: #e5e7eb; }
+  body.blue  header { border-bottom-color: #cdd9f5; }
+
+  header h1{ margin:0 0 6px 0; font-size:1.6rem; letter-spacing:.3px; }
+  header p{ margin:0; color:var(--muted); font-size:.95rem; }
+
+  /* Botón selector de tema */
+  .theme-toggle {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 10px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    box-shadow: 0 10px 22px rgba(0,0,0,.18);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: transform .15s ease, opacity .2s ease, background .25s ease, color .25s ease, border-color .25s ease;
+    z-index: 1000;
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* Grid de negocios (4 bloques) */
+  .grid{
+    display:grid;
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    gap:var(--gap);
+    padding:16px;
+  }
+  @media (max-width:1100px){ .grid{ grid-template-columns: repeat(2, 1fr); } }
+  @media (max-width:640px){  .grid{ grid-template-columns: 1fr; } }
+
+  /* Bloque de negocio */
+  .biz{
+    background:var(--card);
+    border:1px solid var(--border);
+    border-radius:16px;
+    box-shadow:0 14px 30px rgba(0,0,0,.28);
+    overflow:hidden;
+    display:flex;
+    flex-direction:column;
+    transition: background .25s ease, border-color .25s ease, box-shadow .25s ease;
+  }
+  .biz-header{
+    display:flex; align-items:center; justify-content:space-between;
+    padding:12px 14px;
+    border-bottom:1px solid rgba(255,255,255,.08);
+  }
+  body.light .biz-header { border-bottom-color: #e5e7eb; }
+  body.blue  .biz-header { border-bottom-color: #cdd9f5; }
+
+  .biz-title{
+    margin:0; font-size:1rem; font-weight:800;
+  }
+  .biz-badge{
+    display:inline-flex; align-items:center; gap:8px;
+    padding:6px 10px; border-radius:999px;
+    font-size:.78rem; font-weight:700; color:#fff;
+    border:1px solid rgba(255,255,255,.16);
+    background:rgba(255,255,255,.08);
+  }
+  body.light .biz-badge { color:#0f172a; border-color:#e5e7eb; background:#f8fafc; }
+  body.blue  .biz-badge { color:#0f172a; border-color:#cdd9f5; background:#eef4ff; }
+
+  .dot{ width:10px; height:10px; border-radius:50%; display:inline-block; }
+
+  /* Lista Top 5 de hostnames */
+  .list{
+    display:flex; flex-direction:column;
+    padding:8px 10px 12px;
+    gap:8px;
+  }
+  .item{
+    display:grid;
+    grid-template-columns: auto 1fr auto;  /* rank • hostname • eventos */
+    align-items:center;
+    gap:10px;
+    padding:10px 12px;
+    border-radius:12px;
+    border:1px solid rgba(255,255,255,.12);
+    background: rgba(255,255,255,.04);
+    transition: background .25s ease, border-color .25s ease;
+  }
+  body.light .item { border-color:#e5e7eb; background:#f8fafc; }
+  body.blue  .item { border-color:#cdd9f5; background:#f1f6ff; }
+
+  .rank{
+    font-weight:800;
+    font-size:.86rem;
+    min-width:40px; text-align:center;
+    border-radius:999px; padding:4px 8px;
+    color:#fff;
+  }
+  body.light .rank { color:#0f172a; }
+  body.blue  .rank { color:#0f172a; }
+
+  .host{
+    display:flex; flex-direction:column; gap:3px;
+  }
+  .hostname{ margin:0; font-weight:800; font-size:.96rem; }
+  .ip{ margin:0; color:var(--muted); font-size:.84rem; }
+
+  .events{
+    font-weight:900; font-size:1.02rem;
+    padding:4px 8px; border-radius:8px;
+    color:#fff;
+  }
+  body.light .events, body.blue .events { color:#0f172a; }
+
+  /* Acento del negocio aplicado a rank y cantidad */
+  .biz.l1 .rank, .biz.l1 .events{ background: color-mix(in srgb, var(--accent-l1) 25%, transparent); border:1px solid color-mix(in srgb, var(--accent-l1) 60%, transparent); }
+  .biz.l2 .rank, .biz.l2 .events{ background: color-mix(in srgb, var(--accent-l2) 25%, transparent); border:1px solid color-mix(in srgb, var(--accent-l2) 60%, transparent); }
+  .biz.l3 .rank, .biz.l3 .events{ background: color-mix(in srgb, var(--accent-l3) 25%, transparent); border:1px solid color-mix(in srgb, var(--accent-l3) 60%, transparent); }
+  .biz.l4 .rank, .biz.l4 .events{ background: color-mix(in srgb, var(--accent-l4) 25%, transparent); border:1px solid color-mix(in srgb, var(--accent-l4) 60%, transparent); }
+</style>
+</head>
+<body class="dark"> <!-- inicia en oscuro -->
+
+<!-- Botón de tema -->
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">🎨 Tema: Oscuro</button>
+
+<div class="wrap">
+  <header>
+    <h1>Top 5 equipos con más intentos de intrusión contenidos</h1>
+    <p>Una página • Por línea de negocio • Hostname y cantidad de eventos (contenidos por el agente de IPS)</p>
+  </header>
+
+  <section class="grid">
+
+    <!-- Banca Digital -->
+    <div class="biz l1">
+      <div class="biz-header">
+        <h3 class="biz-title">Banca Digital</h3>
+        <span class="biz-badge"><span class="dot" style="background:var(--accent-l1)"></span> Top 5</span>
+      </div>
+      <div class="list">
+        <div class="item">
+          <div class="rank">#1</div>
+          <div class="host">
+            <p class="hostname">app-gateway-01</p>
+            <p class="ip">10.0.12.21</p>
+          </div>
+          <div class="events">1,248</div>
+        </div>
+        <div class="item">
+          <div class="rank">#2</div>
+          <div class="host"><p class="hostname">api-core-02</p><p class="ip">10.0.22.45</p></div>
+          <div class="events">1,094</div>
+        </div>
+        <div class="item">
+          <div class="rank">#3</div>
+          <div class="host"><p class="hostname">web-front-01</p><p class="ip">10.0.10.17</p></div>
+          <div class="events">892</div>
+        </div>
+        <div class="item">
+          <div class="rank">#4</div>
+          <div class="host"><p class="hostname">auth-svc-03</p><p class="ip">10.0.31.8</p></div>
+          <div class="events">836</div>
+        </div>
+        <div class="item">
+          <div class="rank">#5</div>
+          <div class="host"><p class="hostname">files-gw-01</p><p class="ip">10.0.41.29</p></div>
+          <div class="events">812</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Retail eCommerce -->
+    <div class="biz l2">
+      <div class="biz-header">
+        <h3 class="biz-title">Retail eCommerce</h3>
+        <span class="biz-badge"><span class="dot" style="background:var(--accent-l2)"></span> Top 5</span>
+      </div>
+      <div class="list">
+        <div class="item"><div class="rank">#1</div><div class="host"><p class="hostname">checkout-proxy-01</p><p class="ip">10.20.12.5</p></div><div class="events">1,128</div></div>
+        <div class="item"><div class="rank">#2</div><div class="host"><p class="hostname">cart-api-02</p><p class="ip">10.20.22.14</p></div><div class="events">968</div></div>
+        <div class="item"><div class="rank">#3</div><div class="host"><p class="hostname">product-web-01</p><p class="ip">10.20.10.33</p></div><div class="events">836</div></div>
+        <div class="item"><div class="rank">#4</div><div class="host"><p class="hostname">promo-service-01</p><p class="ip">10.20.31.6</p></div><div class="events">624</div></div>
+        <div class="item"><div class="rank">#5</div><div class="host"><p class="hostname">order-api-01</p><p class="ip">10.20.41.11</p></div><div class="events">610</div></div>
+      </div>
+    </div>
+
+    <!-- Salud -->
+    <div class="biz l3">
+      <div class="biz-header">
+        <h3 class="biz-title">Salud</h3>
+        <span class="biz-badge"><span class="dot" style="background:var(--accent-l3)"></span> Top 5</span>
+      </div>
+      <div class="list">
+        <div class="item"><div class="rank">#1</div><div class="host"><p class="hostname">his-gw-01</p><p class="ip">10.30.12.9</p></div><div class="events">1,032</div></div>
+        <div class="item"><div class="rank">#2</div><div class="host"><p class="hostname">portal-web-01</p><p class="ip">10.30.10.22</p></div><div class="events">874</div></div>
+        <div class="item"><div class="rank">#3</div><div class="host"><p class="hostname">lab-api-01</p><p class="ip">10.30.22.7</p></div><div class="events">792</div></div>
+        <div class="item"><div class="rank">#4</div><div class="host"><p class="hostname">imaging-svc-01</p><p class="ip">10.30.31.16</p></div><div class="events">628</div></div>
+        <div class="item"><div class="rank">#5</div><div class="host"><p class="hostname">portal-admin-01</p><p class="ip">10.30.41.18</p></div><div class="events">616</div></div>
+      </div>
+    </div>
+
+    <!-- Logística -->
+    <div class="biz l4">
+      <div class="biz-header">
+        <h3 class="biz-title">Logística</h3>
+        <span class="biz-badge"><span class="dot" style="background:var(--accent-l4)"></span> Top 5</span>
+      </div>
+      <div class="list">
+        <div class="item"><div class="rank">#1</div><div class="host"><p class="hostname">iot-gw-01</p><p class="ip">10.40.12.3</p></div><div class="events">842</div></div>
+        <div class="item"><div class="rank">#2</div><div class="host"><p class="hostname">scada-node-02</p><p class="ip">10.40.22.10</p></div><div class="events">618</div></div>
+        <div class="item"><div class="rank">#3</div><div class="host"><p class="hostname">warehouse-api-01</p><p class="ip">10.40.10.21</p></div><div class="events">504</div></div>
+        <div class="item"><div class="rank">#4</div><div class="host"><p class="hostname">fleet-svc-01</p><p class="ip">10.40.31.15</p></div><div class="events">420</div></div>
+        <div class="item"><div class="rank">#5</div><div class="host"><p class="hostname">telemetry-gw-02</p><p class="ip">10.40.41.28</p></div><div class="events">416</div></div>
+      </div>
+    </div>
+
+  </section>
+</div>
+
+<script>
+  // Alternar temas: Oscuro / Claro / Azul
+  const btn = document.getElementById('themeBtn');
+  // Orden: dark (0), light (1), blue (2)
+  const themes = ['dark', 'light', 'blue'];
+  let index = 0; // inicia en oscuro
+
+  function applyTheme() {
+    document.body.classList.remove('dark', 'light', 'blue');
+    document.body.classList.add(themes[index]);
+
+    btn.textContent =
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+      themes[index] === 'light' ? '🎨 Tema: Claro'  :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Persistencia opcional:
+    // localStorage.setItem('top5-hosts-theme', themes[index]);
+  });
+
+  // Inicial (o desde localStorage)
+  // const saved = localStorage.getItem('top5-hosts-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+
+  applyTheme();
+</script>
+
+</body>
+</html>

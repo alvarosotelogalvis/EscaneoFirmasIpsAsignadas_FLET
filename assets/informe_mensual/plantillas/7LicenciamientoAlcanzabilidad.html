@@ -1,0 +1,374 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Cards estilo Métricas — Multitema</title>
+
+<style>
+  /* ======================================
+     🎨 Temas dinámicos por variables CSS
+     ====================================== */
+  :root {
+    --bg: #2d3545;
+    --text: #ffffff;
+    --muted: #ffffffcc;
+    --card-shadow: 0px 6px 12px rgba(0,0,0,0.18);
+    --card-radius: 12px;
+
+    /* Paleta gradiente (verde → rojo) */
+    --green: #008638;
+    --red:   #8effbd;
+
+    /* Acento del botón */
+    --surface: #3a4358;
+    --border: #55617a;
+  }
+
+    
+  body.light {
+    --bg: #edeff3;
+    --text: #000000;
+    --muted: #ffffffcc;
+    --card-shadow: 0px 6px 12px rgba(0,0,0,0.18);
+    --surface: #3a4358;
+    --border: #55617a;
+
+    --green: #008638;
+    --red:   #8effbd;
+  }
+
+
+  /* 🌙 Oscuro (más profundo) */
+  body.dark {
+    --bg: #0f141c;
+    --text: #e6edf3;
+    --muted: #e6edf3cc;
+    --card-shadow: 0px 10px 20px rgba(0,0,0,0.45);
+    --surface: #111822;
+    --border: #1f2a36;
+
+    --green: #1f9d6e;
+    --red:   #ff8fa3;
+  }
+
+  /* 🌊 Azul corporativo */
+  body.blue {
+    --bg: #e8f0ff;
+    --text: #0f172a;
+    --muted: #0f172acc;
+    --card-shadow: 0px 8px 18px rgba(30,64,175,0.25);
+    --surface: #f8fbff;
+    --border: #cdd9f5;
+
+    --green: #22c55e;
+    --red:   #ef4444;
+  }
+
+  .titulo-principal {
+    text-align: center;
+    font-size: 32px;
+    font-weight: bold;
+    margin-bottom: 30px;
+  }
+
+  /* ======================
+     🧱 Estilo base
+     ====================== */
+  html, body {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    padding: 40px;
+    background: #f5f6fa;
+    color: var(--text);
+    font-family: "Segoe UI", Arial, sans-serif;
+    display: flex;
+    justify-content: flex-start;
+    transition: background .25s ease, color .25s ease;
+    flex-direction: column;   /* 🔥 CLAVE */
+    align-items: center;      /* centra horizontal */
+    color: #0f172a;
+  }
+
+  .cards {
+    display: flex;
+    gap: 22px;
+    flex-wrap: wrap;
+  }
+
+  .nota-informativa {
+  margin-top: 40px;
+  max-width: 650px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: rgba(0,0,0,0.05);
+  text-align: center;
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+  /* Wrapper para colocar título encima */
+  .card-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: var(--text);
+    gap: 8px;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: #000;
+  }
+
+  .card {
+    position: relative;
+    width: 180px;
+    height: 90px;
+    border-radius: var(--card-radius);
+    padding: 18px;
+    color: var(--text);
+    display: flex;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: flex-end;
+    box-shadow: var(--card-shadow);
+    transition: box-shadow .25s ease, color .25s ease, background .25s ease;
+  }
+
+  
+.card-body {
+  display: flex;
+  flex-direction: column;
+}
+
+
+  
+.total-licencias {
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+
+  font-size: 20px;
+  font-weight: 700;
+  color: #ffffff;
+}
+
+
+  .value {
+    font-size: 22px;
+    font-weight: 700;
+    margin: 0;
+  }
+
+  .label {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0;
+    opacity: 0.85;
+  }
+
+  .trend {
+    width: 60px;
+    height: 24px;
+  }
+
+  /* === GRADIENTES suave verde → rojo usando variables === */
+
+  /* 70% verde */
+  .grad-1 {
+    background: linear-gradient(
+      90deg,
+      var(--green) 0%,
+      var(--green) 65%,
+      var(--red)   75%,
+      var(--red)   100%
+    );
+  }
+
+  /* 40% verde */
+  .grad-2 {
+    background: linear-gradient(
+      90deg,
+      var(--green) 0%,
+      var(--green) 34%,
+      var(--red)   46%,
+      var(--red)   100%
+    );
+  }
+
+  /* 85% verde */
+  .grad-3 {
+    background: linear-gradient(
+      90deg,
+      var(--green) 0%,
+      var(--green) 81%,
+      var(--red)   89%,
+      var(--red)   100%
+    );
+  }
+
+  /* 20% verde */
+  .grad-4 {
+    background: linear-gradient(
+      90deg,
+      var(--green) 0%,
+      var(--green) 14%,
+      var(--red)   26%,
+      var(--red)   100%
+    );
+  }
+
+  /* ========= Botón selector de tema ========= */
+  .theme-toggle {
+    position: fixed;        /* fuera del flujo del contenedor */
+    top: 16px;
+    right: 16px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 10px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    box-shadow: 0 8px 20px rgba(0,0,0,.18);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all .25s ease;
+    z-index: 9999;          /* asegura que quede encima */
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* El trazo del SVG usa el color actual del texto */
+  .trend path { stroke: currentColor; }
+</style>
+</head>
+<body class="light">
+
+<div class="titulo-principal">
+  ⬛ Licenciamiento y alcanzabilidad
+</div>
+
+<div class="main-container">
+
+<!-- Botón de tema -->
+
+<!--
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">
+  🎨 Tema: Claro
+</button>
+-->
+
+
+<div class="cards">
+
+  <!-- Card 1 -->
+  <div class="card-wrapper">
+    <h3 class="card-title">Bancolombia</h3>
+
+    <div class="card" id="CardLic1">
+
+      <div class="total-licencias" id="LicTotal1">1200</div>
+
+      <div class="card-body">
+        <p class="value" id="LicUsadas1">900</p>
+        <p class="label">Licencias usadas</p>
+      </div>
+
+      <svg class="trend" viewBox="0 0 80 30">
+        <path d="M5 20 L15 18 L25 22 L35 16 L45 18 L55 12 L65 14 L75 10"
+              fill="none" stroke="currentColor" stroke-width="3"/>
+      </svg>
+
+    </div>
+  </div>
+
+  <!-- Card 2 -->
+  <div class="card-wrapper">
+    <h3 class="card-title">BAES</h3>
+
+    <div class="card" id="CardLic2">
+
+      <div class="total-licencias" id="LicTotal2">800</div>
+
+      <div class="card-body">
+        <p class="value" id="LicUsadas2">500</p>
+        <p class="label">Licencias usadas</p>
+      </div>
+
+      <svg class="trend" viewBox="0 0 80 30">
+        <path d="M5 16 L15 14 L25 20 L35 15 L45 13 L55 18 L65 12 L75 14"
+              fill="none" stroke="currentColor" stroke-width="3"/>
+      </svg>
+
+    </div>
+  </div>
+
+  <!-- Card 3 -->
+  <div class="card-wrapper">
+    <h3 class="card-title">BAM</h3>
+
+    <div class="card" id="CardLic3">
+
+      <div class="total-licencias" id="LicTotal3">600</div>
+
+      <div class="card-body">
+        <p class="value" id="LicUsadas3">200</p>
+        <p class="label">Licencias usadas</p>
+      </div>
+
+      <svg class="trend" viewBox="0 0 80 30">
+        <path d="M5 17 L15 13 L25 18 L35 14 L45 19 L55 11 L65 15 L75 12"
+              fill="none" stroke="currentColor" stroke-width="3"/>
+      </svg>
+
+    </div>
+  </div>
+
+</div>
+
+<!-- JS: alternar temas (claro, oscuro, azul) -->
+<script>
+  const btn = document.getElementById('themeBtn');
+  const themes = ['light', 'dark', 'blue'];
+  let index = 0;
+
+  function applyTheme() {
+    document.body.classList.remove('light', 'dark', 'blue');
+    document.body.classList.add(themes[index]);
+
+    btn.textContent =
+      themes[index] === 'light' ? '🎨 Tema: Claro' :
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Si deseas persistir:
+    // localStorage.setItem('metrics-theme', themes[index]);
+  });
+
+  // Inicial (o desde localStorage)
+  // const saved = localStorage.getItem('metrics-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+
+  applyTheme();
+</script>
+
+</div>
+<div class="nota-informativa">
+  Resumen ejecutivo de asignación de licencias y disponibilidad de la solución. Permite evaluar el nivel de adopción de la plataforma frente al inventario adquirido.
+</div>
+
+</body>
+</html>

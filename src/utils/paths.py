@@ -59,3 +59,34 @@ def groups_cache_file(client_name: str) -> Path:
 def recommendations_cache_file(client_name: str) -> Path:
     safe_name = "".join(c if c.isalnum() else "_" for c in client_name)
     return cache_dir() / f"recommendations_{safe_name}.json"
+
+
+# ---------------------------------------------------------------- Informe mensual
+
+def monthly_templates_dir() -> Path:
+    """Plantillas HTML de las vistas del informe mensual (viajan en assets/, junto al .exe)."""
+    return assets_dir() / "informe_mensual" / "plantillas"
+
+
+def monthly_cache_dir() -> Path:
+    path = cache_dir() / "informe_mensual"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def monthly_output_dir() -> Path:
+    path = output_dir() / "informe_mensual"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def monthly_settings_file() -> Path:
+    return config_dir() / "monthly_report.json"
+
+
+def checklist_cache_file() -> Path:
+    return monthly_cache_dir() / "checklist.pkl"
+
+
+def kpi_history_file() -> Path:
+    return monthly_cache_dir() / "historial_kpis.json"

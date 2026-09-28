@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Barra Base Dinámica</title>
+
+  <!-- Chart.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #e9edf2;
+      padding: 20px;
+    }
+
+    .card {
+      background-color: #f5f6f8;
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+
+    h3 {
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+
+    .chart-container {
+      position: relative;
+      height: 400px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h3 id="titulo">Top SO por cantidad (Pareto)</h3>
+    <div class="chart-container">
+      <canvas id="grafico"></canvas>
+    </div>
+  </div>
+
+  <script>
+    // ============================
+    // 🔹 CONFIG BASE (UNA SOLA BARRA)
+    // ============================
+    const baseData = {
+      labels: ["Inicial"],
+      values: [1],
+      colors: ["#3f6ad8"]
+    };
+
+    // ============================
+    // 🔹 CREAR GRÁFICO
+    // ============================
+    const ctx = document.getElementById('grafico');
+
+    const chart = new Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels: baseData.labels,
+        datasets: [{
+          label: 'Dispositivos',
+          data: baseData.values,
+          backgroundColor: baseData.colors,
+          borderRadius: 6,
+          barThickness: 20
+        }]
+      },
+      options: {
+        indexAxis: 'y', // horizontal
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: 'top'
+          }
+        },
+        scales: {
+          x: {
+            beginAtZero: true
+          }
+        }
+      }
+    });
+
+    // ============================
+    // 🔹 FUNCIÓN PARA BACKEND / JS EXTERNO
+    // ============================
+    function actualizarGrafico(nuevosDatos) {
+      // nuevosDatos = [{nombre, valor, color}]
+      
+      const labels = nuevosDatos.map(d => d.nombre);
+      const values = nuevosDatos.map(d => d.valor);
+      const colors = nuevosDatos.map(d => d.color || "#3f6ad8");
+
+      chart.data.labels = labels;
+      chart.data.datasets[0].data = values;
+      chart.data.datasets[0].backgroundColor = colors;
+
+      chart.update();
+    }
+
+    // ============================
+    // 🔹 FUNCIÓN PARA CAMBIAR TÍTULO
+    // ============================
+    function cambiarTitulo(texto) {
+      document.getElementById("titulo").innerText = texto;
+    }
+
+    // ============================
+    // 🔹 EJEMPLO (puedes borrar esto)
+    // ============================
+    /*
+    actualizarGrafico([
+      { nombre: "Windows 10", valor: 48, color: "#3f6ad8" },
+      { nombre: "Ubuntu", valor: 12, color: "#45b08c" }
+    ]);
+
+    cambiarTitulo("Datos dinámicos desde backend");
+    */
+  </script>
+
+</body>
+</html>

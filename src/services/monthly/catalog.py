@@ -1,0 +1,50 @@
+"""Catálogo de vistas del informe mensual, en el orden de las diapositivas del informe.
+
+Cada vista se porta en su propia fase: mientras `builder` sea None, la UI la muestra como
+"Pronto". Un builder recibe (checklist, fecha_inicio, fecha_fin) y devuelve el HTML ya relleno.
+"""
+
+from dataclasses import dataclass
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class ReportView:
+    key: str
+    number: int
+    title: str
+    sources: str
+    template: str
+    builder: Callable | None = None
+
+
+VIEWS: list[ReportView] = [
+    ReportView(
+        "estado_consola_equipos", 2, "Estado consola – Equipos",
+        "Checklist · dbComputer + histórico", "2EstadoConsolaEquipos.html",
+    ),
+    ReportView(
+        "estado_consola_reglas_ips", 3, "Estado consola – Reglas IPS",
+        "Trend Micro · reglas + equipos + histórico", "3EstadoConsolaReglas.html",
+    ),
+    ReportView(
+        "top5_reglas_asignadas", 4, "Top 5 reglas IPS más asignadas",
+        "Trend Micro · reglas + equipos", "4Top5ReglasMayorProteccionv3.html",
+    ),
+    ReportView(
+        "os_obsoletos", 5, "Sistemas operativos obsoletos",
+        "Checklist · dbComputer + Politicas sin dueño y SO", "OS_obsoletos2.html",
+    ),
+    ReportView(
+        "versiones_agentes", 6, "Versiones del agente",
+        "Checklist · dbComputer", "6VersionesAgentev3.html",
+    ),
+    ReportView(
+        "licencias", 7, "Licenciamiento y alcanzabilidad",
+        "Checklist · 1. Informe mensual", "7LicenciamientoAlcanzabilidad.html",
+    ),
+    ReportView(
+        "intentos_intrusion", 8, "Intentos de intrusión",
+        "Checklist · dbIntrusion", "8ComponentesIPSV3.html",
+    ),
+]

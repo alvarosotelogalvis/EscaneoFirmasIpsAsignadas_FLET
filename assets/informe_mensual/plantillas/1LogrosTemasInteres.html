@@ -1,0 +1,278 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Resumen Ejecutivo — Multitema</title>
+
+<style>
+
+/* =====================================
+   🎨 TEMAS DINÁMICOS (por variables CSS)
+   ===================================== */
+:root {
+  --bg: #ffffff;
+  --text: #1f2937;
+  --card-bg: #ffffff;
+  --card-border: #e5e7eb;
+  --shadow: rgba(0,0,0,.08);
+  --success: #22c55e;
+  --topics: #3b82f6;
+  --bullet: #2563eb;
+  --badge-bg: #eef2ff;
+  --badge-text: #4338ca;
+  --highlight: #16a34a;
+  --warning: #d97706;
+}
+
+/* 🌙 MODO OSCURO */
+body.dark {
+  --bg: #0f141c;
+  --text: #e5e7eb;
+  --card-bg: #1a2433;
+  --card-border: #2b3545;
+  --shadow: rgba(0,0,0,.45);
+  --success: #22c55e;
+  --topics: #60a5fa;
+  --bullet: #60a5fa;
+  --badge-bg: #312e81;
+  --badge-text: #c7d2fe;
+  --highlight: #4ade80;
+  --warning: #fbbf24;
+}
+
+/* 🌊 MODO AZUL CORPORATIVO */
+body.blue {
+  --bg: #e8f0ff;
+  --text: #0f172a;
+  --card-bg: #f8fbff;
+  --card-border: #cdd9f5;
+  --shadow: rgba(30,64,175,.25);
+  --success: #1e90ff;
+  --topics: #3b82f6;
+  --bullet: #1e3a8a;
+  --badge-bg: #dbeafe;
+  --badge-text: #1d4ed8;
+  --highlight: #2563eb;
+  --warning: #d97706;
+}
+
+/* =====================================
+   🎨 ESTILO BASE
+   ===================================== */
+body {
+  font-family: Arial, sans-serif;
+  background: var(--bg);
+  margin: 0;
+  padding: 40px;
+  color: var(--text);
+  transition: background .3s, color .3s;
+}
+
+.container {
+  max-width: 900px;
+  margin: auto;
+}
+
+/* ===== Botón de temas ===== */
+.theme-toggle {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  padding: 10px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--text);
+  box-shadow: 0 4px 10px var(--shadow);
+  transition: all .3s;
+}
+.theme-toggle:hover {
+  opacity: .85;
+}
+
+/* ===== Títulos ===== */
+h1 {
+  font-size: 22px;
+  margin-bottom: 20px;
+}
+
+/* ===== Cards ===== */
+.card {
+  background: var(--card-bg);
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 24px;
+  border: 1px solid var(--card-border);
+  box-shadow: 0 6px 18px var(--shadow);
+  transition: all .3s;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  font-size: 18px;
+  margin-bottom: 16px;
+  font-weight: bold;
+}
+
+.card-title span {
+  font-size: 22px;
+  margin-right: 10px;
+}
+
+/* ===== Logros ===== */
+.success {
+  border-left: 6px solid var(--success);
+}
+
+.success p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+/* ===== Temas ===== */
+.topics {
+  border-left: 6px solid var(--topics);
+}
+
+.topic {
+  margin-bottom: 14px;
+  padding-left: 16px;
+  position: relative;
+}
+
+.topic::before {
+  content: "•";
+  position: absolute;
+  left: 0;
+  color: var(--bullet);
+  font-size: 22px;
+  top: -2px;
+}
+
+.topic strong {
+  color: var(--text);
+}
+
+/* ===== Badges ===== */
+.badge {
+  display: inline-block;
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: bold;
+  margin-left: 6px;
+}
+
+.highlight {
+  color: var(--highlight);
+  font-weight: bold;
+}
+
+.warning {
+  color: var(--warning);
+  font-weight: bold;
+}
+
+</style>
+</head>
+<body>
+
+<!-- SWITCH DE TEMAS -->
+<button class="theme-toggle" id="themeBtn">Tema: Claro</button>
+
+<div class="container">
+
+  <!-- LOGROS -->
+  <div class="card success">
+    <div class="card-title">
+      <span>🏆</span> Logros
+    </div>
+    <p>
+      Se realizó la <strong>entrega oficial del control de accesos de VP</strong> 
+      al área de <strong>Identidades y Accesos de Bancolombia</strong>, 
+      la cual asumirá la administración de esta gestión en adelante.
+    </p>
+    <div class="topic">
+      Se ha realizado la activación del módulo de 
+      <strong>Log Inspection</strong> en 
+      <strong>665 servidores</strong>
+      <span class="badge">31%</span>.
+    </div>
+    <div class="topic">
+      Se ha realizado la activación del módulo de 
+      <strong>Log Inspection</strong> en 
+      <strong>665 servidores</strong>
+      <span class="badge">31%</span>.
+    </div>
+  </div>
+
+  <!-- TEMAS -->
+  <div class="card topics">
+    <div class="card-title">
+      <span>📌</span> Temas de interés
+    </div>
+
+    <div class="topic">
+      Actualmente se han actualizado 
+      <strong>2340 servidores</strong>
+      <span class="badge">66%</span> 
+      a la versión <strong>20.0.1.23340</strong>, 
+      reportando estado <span class="highlight">Online</span> y estable.
+    </div>
+
+    <div class="topic">
+      Se ha realizado la activación del módulo de 
+      <strong>Log Inspection</strong> en 
+      <strong>665 servidores</strong>
+      <span class="badge">31%</span>.
+    </div>
+
+    <div class="topic">
+      Se están realizando pruebas de comunicación 
+      de agentes <strong>On-premise</strong> 
+      vía <strong>SWG NetSkope</strong>.
+    </div>
+
+    <div class="topic">
+      Se están realizando pruebas de comunicación 
+      de agentes <strong>On-premise</strong> 
+      vía <strong>SWG NetSkope</strong>.
+    </div>
+
+  </div>
+
+</div>
+
+<!-- JS PARA CAMBIAR TEMAS -->
+<script>
+const btn = document.getElementById("themeBtn");
+const themes = ["light", "dark", "blue"];
+let index = 0;
+
+function applyTheme() {
+  document.body.classList.remove("light", "dark", "blue");
+  document.body.classList.add(themes[index]);
+
+  btn.textContent =
+    themes[index] === "light" ? "Tema: Claro" :
+    themes[index] === "dark"  ? "Tema: Oscuro" :
+    "Tema: Azul";
+}
+
+btn.addEventListener("click", () => {
+  index = (index + 1) % themes.length;
+  applyTheme();
+});
+
+// Tema inicial → claro
+applyTheme();
+</script>
+
+</body>
+</html>

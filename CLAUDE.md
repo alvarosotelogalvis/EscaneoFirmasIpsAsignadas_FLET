@@ -57,6 +57,31 @@ Steps 3 and 4 both require the rules cache (step 1) to already exist; the UI dis
 buttons until it does. Switching the selected client reloads whatever caches already exist for
 it from disk (`AppController._try_load_caches`) rather than requiring a re-download.
 
+**Informe mensual (`src/ui/monthly_report_view.py`, `src/services/monthly/`)**: second module of
+the side menu (`AppController._select_module` swaps the central panel; the Activity panel is
+shared and each module keeps its own busy state). It ports, one view at a time, the monthly SWP
+report from the old Flask portal (`../ProyMejorasReporteBC/ProyNuevoInformeMensualSWP`, reference
+only — not imported). Pieces:
+- `catalog.py::VIEWS` — the report views in slide order. A view with `builder=None` shows as
+  "Pronto"; porting a view means writing `builder(checklist, start, end) -> html` and setting it.
+- `checklist_loader.py` — reads `Checklist CWS Global.xlsx` with openpyxl read-only (no pandas:
+  pip can't reach PyPI through the corporate SSL proxy, and plain Python is enough for these
+  aggregations). Data sheets (`DATA_SHEETS`, with a date column used by `Table.filter_dates`) and
+  small free-form sheets (`RAW_SHEETS`, kept as raw rows). The first read takes ~1 min, so the
+  result is pickled to `cache/informe_mensual/checklist.pkl` keyed by path+size+mtime.
+- `settings.py` — `DEFAULT_CHECKLIST_PATH` is the old portal's `BD_CHECK_LIST_SWP`, rebuilt from
+  `Path.home()`: a SharePoint library synced by OneDrive (read as a local file; no Graph/SharePoint
+  API). `config/monthly_report.json` only stores an override chosen with "Seleccionar". The
+  "Leer desde SharePoint" checkbox in the UI is a disabled placeholder — reading it via Graph
+  would need a new app permission (`Sites.Read.All`/`Files.Read.All`; today only `Mail.Send`).
+- `history.py` — KPI history (`cache/informe_mensual/historial_kpis.json`), one entry per month
+  per KPI kind, month = month of the period's end date. Deliberately fixes the original's history
+  bugs (unbounded append, reads not filtered by kind, inconsistent month key); `import_legacy`
+  converts the old portal's `historial_kpis.json`.
+- `templates.py` — templates are copied verbatim from the old portal into
+  `assets/informe_mensual/plantillas/`; generated views go to `output/informe_mensual/` and open
+  in the default browser (some templates pull Chart.js from a CDN).
+
 **Auth (`src/auth_config.py`, `src/services/otp_service.py`, `src/services/graph_mailer.py`,
 `src/ui/login_view.py`)**: login gates the whole app, independent of client selection. A user
 enters a corporate email; if it matches `AuthConfig.allowed_domain` *and* is in
@@ -65,14 +90,42 @@ Microsoft Graph client-credentials flow (`Mail.Send` app permission), expires af
 allows resend after a 30s cooldown, and allows up to 5 verification attempts. Login state is not
 remembered between app launches.
 
-**Roles**: `AuthConfig.admin_users` is a subset of `authorized_users` with admin rights (see
-`AuthConfig.is_admin`). `LoginView` passes the authenticated email through `on_success(email)` →
-`main()`'s `show_app(user_email)` → `AppController(page, auth_config, current_user_email)`,
-which computes `self.is_admin` once at construction. The "Gestionar autenticación" and
-"Gestionar clientes" buttons are `disabled=not self.is_admin` — everything else (rules, groups,
-signatures/recommendations reports) is available to any authorized user regardless of role.
-There is no in-app editor for `authorized_users`/`admin_users`; both are hand-edited directly in
-`config/auth_config.json` (plain text, see below).
+**Roles**: `authorized_users` (normal) and `admin_users` (admin) are **mutually exclusive** — an
+email lives in exactly one of the two, never both. Being in `admin_users` already implies being
+allowed to log in; `authorized_users` no longer needs to repeat admin emails. There's no in-app
+editor for hand-editing the raw lists, but there *is* an in-app way to manage them: the
+**"Gestionar autenticación"** dialog (`src/ui/auth_config_dialog.py`) lets an admin add a new
+user with a chosen role, promote/demote an existing one (moves them between lists, never
+duplicates), or delete one outright from both lists — all through `AuthConfig.add_or_update_user`
+/ `AuthConfig.remove_user`, which also resync both integrity hashes (see below) as part of the
+same change. `LoginView` passes the authenticated email through `on_success(email)` → `main()`'s
+`show_app(user_email)` → `AppController(page, auth_config, current_user_email, on_logout)`, which
+computes `self.is_admin` once at construction. The "Gestionar autenticación" and "Gestionar
+clientes" options (under the "Configuración" submenu in the side menu) are only enabled when
+`self.is_admin` — everything else (rules, groups, signatures/recommendations reports) is
+available to any authorized user regardless of role.
+
+`FALLBACK_ADMIN_EMAILS` (a frozenset hardcoded in `src/auth_config.py`: `alvarosg@interlan.com.co`,
+`diegosa@interlan.com.co`) are always treated as admin and always allowed to log in, regardless of
+`admin_users`' content or integrity state — the only way to recover admin access if `admin_hash`
+ever gets marked corrupt, since without it a broken `admin_users` would leave no one able to fix
+it from inside the app.
+
+**Integrity check on `authorized_users`/`admin_users`**: since `config/auth_config.json` is
+plain text next to each user's own `.exe`, anyone with access to their own install could hand-edit
+either list (e.g. to self-assign admin). `AuthConfig` guards against this with `users_hash` /
+`admin_hash`: each list, concatenated with `INTEGRITY_KEY` (a constant hardcoded in
+`src/auth_config.py`, not in the JSON), is hashed with SHA-256 via `_compute_list_hash`, and the
+digest is persisted alongside the list. `AuthConfig.load()` recomputes both hashes every time and
+sets `users_integrity_ok` / `admin_integrity_ok` accordingly; if either is missing (first run, or
+intentionally cleared), the current list is adopted as the trusted baseline and re-saved.
+`AuthConfig.check_login(email)` is the single entry point `LoginView._send_code_async` calls: it
+resolves *which* list `email` belongs to (or lets it straight through if it's a
+`FALLBACK_ADMIN_EMAILS` entry) and only checks *that* list's integrity flag — a corrupt
+`admin_hash` blocks admins without affecting normal users, and vice versa. Any change made through
+`add_or_update_user`/`remove_user` re-syncs both hashes automatically, so this only ever triggers
+from a hand-edit made outside the app. To legitimately hand-edit a list anyway, clear the matching
+`*_hash` field to `""` so it gets re-adopted as the new baseline on next launch.
 
 **Secrets and persistence (`src/utils/secure_storage.py`, `src/utils/paths.py`)**: both
 `config/clients.json` (per-client API key + region, via `ClientStore` in `src/config.py`) and

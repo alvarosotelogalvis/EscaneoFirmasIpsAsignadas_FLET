@@ -1,0 +1,539 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Top 5 Reglas IPS de Mayor Protección — Multitema</title>
+
+<style>
+  /* =========================================
+     🎨 Temas dinámicos con variables CSS
+     ========================================= */
+  :root {
+    --bg: #ffffff;
+    --text: #1a1a1a;
+    --muted: #5f6b7a;
+    --border: #e6e8eb;
+    --surface: #ffffff;
+    --shadow: 0 6px 18px rgba(0,0,0,0.08);
+
+    /* Leyenda / chips / dots */
+    --chip-bg: #f3f5f8;
+    --chip-text: #344054;
+    --dot-border: rgba(0,0,0,0.1);
+
+    /* Paleta de severidades (claro) */
+    --sev-critica-1: #8B0000;
+    --sev-critica-2: #B22222;
+    --sev-alta-1:    #D32F2F;
+    --sev-alta-2:    #E53935;
+    --sev-media-1:   #F57C00;
+    --sev-media-2:   #FB8C00;
+    --sev-baja-1:    #388E3C;
+    --sev-baja-2:    #43A047;
+
+    /* Barras y acento */
+    --bar-bg: #e9edf2;
+    --accent: #2c7be5;
+  }
+
+  /* 🌙 Oscuro */
+  body.dark {
+    --bg: #0f141c;
+    --text: #e6edf3;
+    --muted: #9aa5b1;
+    --border: #1f2a36;
+    --surface: #111822;
+    --shadow: 0 12px 28px rgba(0,0,0,0.45);
+
+    --chip-bg: #1a2433;
+    --chip-text: #e6edf3;
+    --dot-border: #223043;
+
+    --sev-critica-1: #b9383e;
+    --sev-critica-2: #ff5a64;
+    --sev-alta-1:    #ff4d4f;
+    --sev-alta-2:    #ff7a7c;
+    --sev-media-1:   #ff9f43;
+    --sev-media-2:   #ffb866;
+    --sev-baja-1:    #28c76f;
+    --sev-baja-2:    #6ee7a0;
+
+    --bar-bg: #233041;
+    --accent: #7aa2ff;
+  }
+
+  /* 🌊 Azul corporativo */
+  body.blue {
+    --bg: #e8f0ff;
+    --text: #0f172a;
+    --muted: #334155;
+    --border: #cdd9f5;
+    --surface: #f8fbff;
+    --shadow: 0 12px 28px rgba(30,64,175,0.25);
+
+    --chip-bg: #dbeafe;
+    --chip-text: #0f172a;
+    --dot-border: #bcd1ff;
+
+    --sev-critica-1: #9b1c1c;
+    --sev-critica-2: #ef4444;
+    --sev-alta-1:    #1e3a8a;
+    --sev-alta-2:    #3b82f6;
+    --sev-media-1:   #b45309;
+    --sev-media-2:   #f59e0b;
+    --sev-baja-1:    #0f766e;
+    --sev-baja-2:    #22c55e;
+
+    --bar-bg: #cfe2ff;
+    --accent: #2563eb;
+  }
+
+  /* =========================================
+     🧱 Base de la página
+     ========================================= */
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Noto Sans";
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    line-height: 1.35;
+  }
+
+  header, footer {
+    max-width: 1100px;
+    margin: 24px auto 12px;
+    padding: 0 16px;
+  }
+  header h1 {
+    margin: 0 0 6px;
+    font-size: clamp(20px, 4vw, 28px);
+    font-weight: 800;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  footer small {
+    color: var(--muted);
+  }
+
+  /* Botón de tema */
+  .theme-toggle {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    font-size: 13px;
+    cursor: pointer;
+    box-shadow: var(--shadow);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    z-index: 100;
+    transition: transform .15s ease, opacity .2s ease, background .2s ease, color .2s ease, border-color .2s ease;
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* Leyenda */
+  .legend {
+    max-width: 1100px;
+    margin: 10px auto 20px;
+    padding: 0 16px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    font-size: 12px;
+    color: var(--chip-text);
+    background: var(--chip-bg);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+  }
+  .dot {
+    width: 14px; height: 14px; border-radius: 50%;
+    border: 1px solid var(--dot-border);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,0.08);
+  }
+  .dot.critica { background: linear-gradient(90deg, var(--sev-critica-1), var(--sev-critica-2)); }
+  .dot.alta    { background: linear-gradient(90deg, var(--sev-alta-1),    var(--sev-alta-2)); }
+  .dot.media   { background: linear-gradient(90deg, var(--sev-media-1),   var(--sev-media-2)); }
+  .dot.baja    { background: linear-gradient(90deg, var(--sev-baja-1),    var(--sev-baja-2)); }
+
+  /* Contenedor de cards */
+  main { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+  .container {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(220px, 1fr));
+    gap: 16px;
+  }
+  @media (max-width: 1100px) {
+    .container { grid-template-columns: repeat(3, minmax(220px, 1fr)); }
+  }
+  @media (max-width: 760px) {
+    .container { grid-template-columns: repeat(2, minmax(220px, 1fr)); }
+  }
+  @media (max-width: 520px) {
+    .container { grid-template-columns: 1fr; }
+  }
+
+  /* Card */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    box-shadow: var(--shadow);
+    display: grid;
+    gap: 10px;
+    position: relative;
+    overflow: clip;
+  }
+
+  /* Badge de ranking */
+  .rank-badge {
+    position: absolute;
+    top: 10px; right: 10px;
+    background: var(--chip-bg);
+    color: var(--chip-text);
+    border: 1px solid var(--border);
+    font-weight: 800;
+    font-size: 12px;
+    padding: 4px 8px;
+    border-radius: 999px;
+  }
+
+  .title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: .2px;
+  }
+
+  .meta {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    border: 1px solid var(--border);
+    background: var(--chip-bg);
+    color: var(--chip-text);
+  }
+
+  /* Contador de equipos asignados */
+  .stat-asignadas {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--chip-bg);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 12px;
+  }
+  .stat-asignadas .stat-icon {
+    font-size: 18px;
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .stat-asignadas .stat-num {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+  }
+  .stat-asignadas .stat-lbl {
+    font-size: 11px;
+    color: var(--muted);
+    line-height: 1.4;
+  }
+
+  /* Bloque de escudo + barras */
+  .shield-block {
+    display: grid;
+    grid-template-columns: 80px 1fr;
+    gap: 10px;
+    align-items: center;
+  }
+
+  .shield svg { width: 80px; height: 100px; }
+  .fill-main { fill: color-mix(in oklab, var(--accent) 12%, transparent); }
+  .frame     { stroke: color-mix(in oklab, var(--accent) 45%, #6aa8ff); }
+  .accent    { stroke: var(--accent); }
+
+  .bars {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 6px;
+    align-items: end;
+  }
+  .bar {
+    background: var(--bar-bg);
+    border-radius: 6px;
+    height: 68px;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+  .bar .fill {
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    background: linear-gradient(180deg, var(--accent), color-mix(in oklab, var(--accent) 50%, #75e1ff));
+    border-radius: 6px;
+    transition: height .35s ease;
+  }
+
+  /* Franja vertical y acentos por severidad */
+  .card.critica::before,
+  .card.alta::before,
+  .card.media::before,
+  .card.baja::before {
+    content: "";
+    position: absolute; left: 0; top: 0; bottom: 0;
+    width: 6px;
+  }
+  .card.critica::before { background: linear-gradient(180deg, var(--sev-critica-1), var(--sev-critica-2)); }
+  .card.alta::before    { background: linear-gradient(180deg, var(--sev-alta-1),    var(--sev-alta-2)); }
+  .card.media::before   { background: linear-gradient(180deg, var(--sev-media-1),   var(--sev-media-2)); }
+  .card.baja::before    { background: linear-gradient(180deg, var(--sev-baja-1),    var(--sev-baja-2)); }
+
+  .card.critica { box-shadow: 0 10px 26px color-mix(in oklab, var(--sev-critica-2) 22%, transparent); }
+  .card.alta    { box-shadow: 0 10px 26px color-mix(in oklab, var(--sev-alta-2)    20%, transparent); }
+  .card.media   { box-shadow: 0 10px 26px color-mix(in oklab, var(--sev-media-2)   18%, transparent); }
+  .card.baja    { box-shadow: 0 10px 26px color-mix(in oklab, var(--sev-baja-2)    16%, transparent); }
+</style>
+</head>
+<body class="light">
+
+<!-- Botón de tema -->
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">🎨 Tema: Claro</button>
+
+<header>
+  <h1>Top 5 Reglas IPS de Mayor Protección</h1>
+  <p>Visual con criticidad por color y descripción externa debajo de cada elemento.</p>
+</header>
+
+<!-- Leyenda de colores -->
+<div class="legend" aria-label="Leyenda de criticidad">
+  <span class="chip"><span class="dot critica"></span> Crítica</span>
+  <span class="chip"><span class="dot alta"></span> Alta</span>
+  <span class="chip"><span class="dot media"></span> Media</span>
+  <span class="chip"><span class="dot baja"></span> Baja</span>
+</div>
+
+<main>
+  <section class="container" role="list">
+
+    <!-- CARD 1 -->
+    <article class="card critica" role="listitem" aria-label="Regla IPS #1">
+      <span class="rank-badge">#1</span>
+      <div id="NombreRegla" class="title">Bloqueo de Exploits RCE (Apache Struts)</div>
+      <div class="meta">
+        <span id="Severidad" class="pill"><strong>Crítica</strong></span>
+        <span id="CVSSScore" class="pill">CVSSScore: 95</span>
+      </div>
+      <div class="stat-asignadas">
+        <span class="stat-icon">🖥️</span>
+        <span class="stat-num">0</span>
+        <span class="stat-lbl">equipos<br>asignados</span>
+      </div>
+      <div class="shield-block">
+        <div class="shield" aria-hidden="true">
+          <svg viewBox="0 0 80 100" xmlns="http://www.w3.org/2000/svg">
+            <path class="fill-main" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z"/>
+            <path class="frame" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z" fill="none" stroke-width="6"/>
+            <path d="M30 25 L40 22 L50 28 V66" fill="none" stroke-width="5" class="accent"/>
+          </svg>
+        </div>
+        <div class="bars" aria-label="Intensidad de protección">
+          <div class="bar"><span class="fill" style="height:100%"></span></div>
+          <div class="bar"><span class="fill" style="height:90%"></span></div>
+          <div class="bar"><span class="fill" style="height:95%"></span></div>
+          <div class="bar"><span class="fill" style="height:85%"></span></div>
+          <div class="bar"><span class="fill" style="height:92%"></span></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CARD 2 -->
+    <article class="card alta" role="listitem" aria-label="Regla IPS #2">
+      <span class="rank-badge">#2</span>
+      <div class="title">Prevención de SQL Injection (Web Apps)</div>
+      <div class="meta">
+        <span class="pill"><strong>Alta</strong></span>
+        <span class="pill">Score: 91</span>
+      </div>
+      <div class="stat-asignadas">
+        <span class="stat-icon">🖥️</span>
+        <span class="stat-num">0</span>
+        <span class="stat-lbl">equipos<br>asignados</span>
+      </div>
+      <div class="shield-block">
+        <div class="shield" aria-hidden="true">
+          <svg viewBox="0 0 80 100" xmlns="http://www.w3.org/2000/svg">
+            <path class="fill-main" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z"/>
+            <path class="frame" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z" fill="none" stroke-width="6"/>
+            <path d="M30 24 V76" stroke-width="7" class="accent"/>
+            <path d="M50 24 V76" stroke-width="3" class="accent" opacity="0.7"/>
+          </svg>
+        </div>
+        <div class="bars">
+          <div class="bar"><span class="fill" style="height:88%"></span></div>
+          <div class="bar"><span class="fill" style="height:82%"></span></div>
+          <div class="bar"><span class="fill" style="height:86%"></span></div>
+          <div class="bar"><span class="fill" style="height:80%"></span></div>
+          <div class="bar"><span class="fill" style="height:84%"></span></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CARD 3 -->
+    <article class="card media" role="listitem" aria-label="Regla IPS #3">
+      <span class="rank-badge">#3</span>
+      <div class="title">Bloqueo de XSS Reflejado</div>
+      <div class="meta">
+        <span class="pill"><strong>Media</strong></span>
+        <span class="pill">Score: 86</span>
+      </div>
+      <div class="stat-asignadas">
+        <span class="stat-icon">🖥️</span>
+        <span class="stat-num">0</span>
+        <span class="stat-lbl">equipos<br>asignados</span>
+      </div>
+      <div class="shield-block">
+        <div class="shield" aria-hidden="true">
+          <svg viewBox="0 0 80 100" xmlns="http://www.w3.org/2000/svg">
+            <path class="fill-main" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z"/>
+            <path class="frame" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z" fill="none" stroke-width="6"/>
+            <path d="M24 24 H56 V72 H24 Z" fill="none" stroke-width="5" class="accent"/>
+          </svg>
+        </div>
+        <div class="bars">
+          <div class="bar"><span class="fill" style="height:75%"></span></div>
+          <div class="bar"><span class="fill" style="height:70%"></span></div>
+          <div class="bar"><span class="fill" style="height:78%"></span></div>
+          <div class="bar"><span class="fill" style="height:72%"></span></div>
+          <div class="bar"><span class="fill" style="height:74%"></span></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CARD 4 -->
+    <article class="card media" role="listitem" aria-label="Regla IPS #4">
+      <span class="rank-badge">#4</span>
+      <div class="title">Protección de Directory Traversal</div>
+      <div class="meta">
+        <span class="pill"><strong>Media</strong></span>
+        <span class="pill">Score: 82</span>
+      </div>
+      <div class="stat-asignadas">
+        <span class="stat-icon">🖥️</span>
+        <span class="stat-num">0</span>
+        <span class="stat-lbl">equipos<br>asignados</span>
+      </div>
+      <div class="shield-block">
+        <div class="shield" aria-hidden="true">
+          <svg viewBox="0 0 80 100" xmlns="http://www.w3.org/2000/svg">
+            <path class="fill-main" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z"/>
+            <path class="frame" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z" fill="none" stroke-width="6"/>
+            <path d="M26 30 L54 70" stroke-width="5" class="accent"/>
+          </svg>
+        </div>
+        <div class="bars">
+          <div class="bar"><span class="fill" style="height:68%"></span></div>
+          <div class="bar"><span class="fill" style="height:66%"></span></div>
+          <div class="bar"><span class="fill" style="height:70%"></span></div>
+          <div class="bar"><span class="fill" style="height:64%"></span></div>
+          <div class="bar"><span class="fill" style="height:69%"></span></div>
+        </div>
+      </div>
+    </article>
+
+    <!-- CARD 5 -->
+    <article class="card baja" role="listitem" aria-label="Regla IPS #5">
+      <span class="rank-badge">#5</span>
+      <div class="title">Bloqueo de Puertos No Permitidos</div>
+      <div class="meta">
+        <span class="pill"><strong>Baja</strong></span>
+        <span class="pill">Score: 76</span>
+      </div>
+      <div class="stat-asignadas">
+        <span class="stat-icon">🖥️</span>
+        <span class="stat-num">0</span>
+        <span class="stat-lbl">equipos<br>asignados</span>
+      </div>
+      <div class="shield-block">
+        <div class="shield" aria-hidden="true">
+          <svg viewBox="0 0 80 100" xmlns="http://www.w3.org/2000/svg">
+            <path class="fill-main" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z"/>
+            <path class="frame" d="M40 6 L68 18 V52 C68 72 56 86 40 94 C24 86 12 72 12 52 V18 Z" fill="none" stroke-width="6"/>
+            <path d="M34 28 H46 V64 H34 Z" fill="none" stroke-width="5" class="accent"/>
+          </svg>
+        </div>
+        <div class="bars">
+          <div class="bar"><span class="fill" style="height:58%"></span></div>
+          <div class="bar"><span class="fill" style="height:55%"></span></div>
+          <div class="bar"><span class="fill" style="height:60%"></span></div>
+          <div class="bar"><span class="fill" style="height:52%"></span></div>
+          <div class="bar"><span class="fill" style="height:57%"></span></div>
+        </div>
+      </div>
+    </article>
+
+  </section>
+</main>
+
+<footer>
+  <small>Edita nombres, criticidad, “Score” y descripción según tus datos.</small>
+</footer>
+
+<script>
+  // Alternar temas: Claro / Oscuro / Azul
+  const btn = document.getElementById('themeBtn');
+  const themes = ['light', 'dark', 'blue'];
+  let index = 0;
+
+  function applyTheme() {
+    document.body.classList.remove('light', 'dark', 'blue');
+    document.body.classList.add(themes[index]);
+    btn.textContent =
+      themes[index] === 'light' ? '🎨 Tema: Claro' :
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Para persistir preferencia:
+    // localStorage.setItem('ips-theme', themes[index]);
+  });
+
+  // Inicial (o desde localStorage)
+  // const saved = localStorage.getItem('ips-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+  applyTheme();
+</script>
+</body>
+</html>

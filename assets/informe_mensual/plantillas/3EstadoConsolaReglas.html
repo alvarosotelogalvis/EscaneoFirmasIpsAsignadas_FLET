@@ -1,0 +1,296 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Donut Steps — Multitema</title>
+
+<style>
+  /* =====================================
+     🎨 Temas por variables CSS
+     ===================================== */
+  :root {
+    --bg: #ffffff;
+    --text: #0f172a;
+    --muted: #666;
+    --arrow: #0e004e;
+    --circle-bg: #e6e6e6;
+    /* Colores de progreso */
+    --pink: #ada8fc;
+    --purple: #694bff;
+    --blue: #0060fa;
+  }
+
+  /* 🌙 Oscuro */
+  body.dark {
+    --bg: #0f141c;
+    --text: #e6edf3;
+    --muted: #9aa5b1;
+    --arrow: #b8c1ff;
+    --circle-bg: #1f2a36;
+    --pink: #c6c2ff;
+    --purple: #9fa6ff;
+    --blue: #7aa2ff;
+  }
+
+  /* 🌊 Azul corporativo */
+  body.blue {
+    --bg: #e8f0ff;
+    --text: #0f172a;
+    --muted: #334155;
+    --arrow: #1e3a8a;
+    --circle-bg: #cdd9f5;
+    --pink: #8aa2ff;
+    --purple: #3b66ff;
+    --blue: #2563eb;
+  }
+
+  /* =====================================
+     🧱 Base
+     ===================================== */
+  body {
+    font-family: Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    margin: 0;
+    padding: 40px;
+    transition: background .25s ease, color .25s ease;
+  }
+
+  /* Botón selector de tema */
+  .theme-toggle {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+    background: #fff;
+    color: #0f172a;
+    border: 1px solid #e5e7eb;
+    padding: 10px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    box-shadow: 0 6px 16px rgba(0,0,0,.15);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all .25s ease;
+    z-index: 10;
+  }
+  /* El botón adapta su estilo según el tema */
+  body.dark .theme-toggle {
+    background: #111822;
+    color: #e6edf3;
+    border-color: #1f2a36;
+    box-shadow: 0 8px 20px rgba(0,0,0,.45);
+  }
+  body.blue .theme-toggle {
+    background: #f8fbff;
+    color: #0f172a;
+    border-color: #cdd9f5;
+    box-shadow: 0 8px 20px rgba(30,64,175,.25);
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* Contenedor */
+  .chart-container {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 40px;
+    margin-top: 40px;
+  }
+
+  .nota-informativa {
+  margin: 40px auto 0 auto;
+  max-width: 650px;
+  padding: 12px 18px;
+  border-radius: 10px;
+  background: rgba(0,0,0,0.05);
+  text-align: center;
+  font-size: 14px;
+  color: var(--text);
+  line-height: 1.6;
+}
+
+  .step {
+    text-align: center;
+  }
+
+  .chart {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    margin: 0 auto;
+  }
+
+  svg {
+    width: 120px;
+    height: 120px;
+    transform: rotate(-90deg);
+  }
+
+  .circle-bg {
+    fill: none;
+    stroke: var(--circle-bg);
+    stroke-width: 10;
+    transition: stroke .25s ease;
+  }
+
+  .circle-progress {
+    fill: none;
+    stroke-width: 10;
+    stroke-linecap: round;
+    stroke-dasharray: 314; /* 2πr con r=50 */
+    transition: stroke .25s ease, stroke-dashoffset .35s ease;
+  }
+
+  /* Progreso según tema (usa variables) */
+  .circle-progress.pink   { stroke: var(--pink); }
+  .circle-progress.purple { stroke: var(--purple); }
+  .circle-progress.blue   { stroke: var(--blue); }
+
+  /* Texto dentro del donut */
+  .chart-text {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+  }
+
+  .percentage {
+    font-size: 18px;
+    font-weight: bold;
+    line-height: 1.2;
+    color: var(--text);
+  }
+
+  .label {
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* Flechas ajustadas a la altura del donut */
+  .arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 120px;
+    margin-top: -44px; /* ajuste para compensar h2 */
+    font-size: 40px;
+    color: var(--arrow);
+    user-select: none;
+    transition: color .25s ease;
+  }
+
+  /* Títulos por paso (opcional: matiz del color) */
+  h2 {
+    margin-top: 12px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+
+  .step.pink   h2 { color: var(--pink); }
+  .step.purple h2 { color: var(--purple); }
+  .step.blue   h2 { color: var(--blue); }
+</style>
+</head>
+<body>
+
+<!-- Botón de tema -->
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">
+  🎨 Tema: Claro
+</button>
+
+<div class="chart-container">
+
+  <!-- Step 1 -->
+  <div class="step pink" id="Step1">
+    <div class="chart">
+      <svg>
+        <circle class="circle-bg" cx="60" cy="60" r="50"></circle>
+        <circle id="Circle1" class="circle-progress pink" cx="60" cy="60" r="50" stroke-dashoffset="210"></circle>
+      </svg>
+      <div class="chart-text">
+        <div class="percentage" id="Valor1">1000/3000</div>
+        <div class="label">Reglas</div>
+      </div>
+    </div>
+    <h2 id="Mes1">Enero</h2>
+  </div>
+
+  <div class="arrow">➜</div>
+
+  <!-- Step 2 -->
+  <div class="step purple" id="Step2">
+    <div class="chart">
+      <svg>
+        <circle class="circle-bg" cx="60" cy="60" r="50"></circle>
+        <circle id="Circle2" class="circle-progress purple" cx="60" cy="60" r="50" stroke-dashoffset="200"></circle>
+      </svg>
+      <div class="chart-text">
+        <div class="percentage" id="Valor2">1100/3100</div>
+        <div class="label">Reglas</div>
+      </div>
+    </div>
+    <h2 id="Mes2">Febrero</h2>
+  </div>
+
+  <div class="arrow">➜</div>
+
+  <!-- Step 3 -->
+  <div class="step blue" id="Step3">
+    <div class="chart">
+      <svg>
+        <circle class="circle-bg" cx="60" cy="60" r="50"></circle>
+        <circle id="Circle3" class="circle-progress blue" cx="60" cy="60" r="50" stroke-dashoffset="190"></circle>
+      </svg>
+      <div class="chart-text">
+        <div class="percentage" id="Valor3">1200/3200</div>
+        <div class="label">Reglas</div>
+      </div>
+    </div>
+    <h2 id="Mes3">Marzo</h2>
+  </div>
+
+</div>
+
+<div class="nota-informativa">
+  Reglas operativas de seguridad perimetral aplicadas a la infraestructura de servidores para la contención, bloqueo y mitigación de amenazas vectoriales.
+</div>
+
+<!-- ================================
+     JS: alternar temas (claro, oscuro, azul)
+     ================================ -->
+<script>
+  const btn = document.getElementById('themeBtn');
+  const themes = ['light', 'dark', 'blue'];
+  let index = 0;
+
+  function applyTheme() {
+    document.body.classList.remove('light', 'dark', 'blue');
+    document.body.classList.add(themes[index]);
+
+    btn.textContent =
+      themes[index] === 'light' ? '🎨 Tema: Claro' :
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Para recordar preferencia:
+    // localStorage.setItem('donut-theme', themes[index]);
+  });
+
+  // Cargar tema previo (opcional):
+  // const saved = localStorage.getItem('donut-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+
+  // Aplica tema inicial
+  applyTheme();
+</script>
+
+</body>
+</html>

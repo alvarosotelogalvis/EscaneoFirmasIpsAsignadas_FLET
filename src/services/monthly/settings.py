@@ -1,0 +1,48 @@
+"""Preferencias del módulo Informe mensual (config/monthly_report.json).
+
+No contiene secretos, solo rutas locales de cada usuario (por eso tampoco se versiona: la ruta al
+checklist cambia de una máquina a otra)."""
+
+import json
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+from src.utils.paths import monthly_settings_file
+
+# Misma ubicación que usa el portal original (BD_CHECK_LIST_SWP en su config/.env): la biblioteca
+# de SharePoint "Linea TrendMicro - Key_pass" sincronizada por OneDrive en el perfil del usuario.
+# Se arma desde Path.home() para que sirva a cualquier compañero que tenga esa biblioteca
+# sincronizada, no solo a quien escribió la ruta original.
+DEFAULT_CHECKLIST_PATH = (
+    Path.home()
+    / "Interlan"
+    / "Linea TrendMicro - Key_pass"
+    / "AlvaroSotelo"
+    / "PYTHON_AutInformeMensualWSPBancolombia"
+    / "Checklist CWS Global.xlsx"
+)
+
+
+@dataclass
+class MonthlyReportSettings:
+    # Vacío = usar DEFAULT_CHECKLIST_PATH; solo se guarda si el usuario elige otro archivo.
+    checklist_path: str = ""
+
+    @classmethod
+    def load(cls) -> "MonthlyReportSettings":
+        path = monthly_settings_file()
+        if not path.exists():
+            return cls()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            return cls(checklist_path=data.get("checklist_path", ""))
+        except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
+            return cls()
+
+    def save(self) -> None:
+        monthly_settings_file().write_text(
+            json.dumps(asdict(self), indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+
+    def effective_checklist_path(self) -> str:
+        return self.checklist_path or str(DEFAULT_CHECKLIST_PATH)

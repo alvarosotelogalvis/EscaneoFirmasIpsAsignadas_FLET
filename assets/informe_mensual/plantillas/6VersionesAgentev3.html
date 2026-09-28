@@ -1,0 +1,332 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Donut 4 Partes — Multitema</title>
+
+<style>
+  /* =========================================
+     🎨 Temas mediante variables CSS
+     ========================================= */
+  :root{
+    /* Colores de bandas (se mantienen) */
+    --yellow:#ffb703;
+    --blue:#5f6cff;
+    --green:#1ec9a8;
+    --red:#ff595e;
+
+    /* Tonos oscuros (separadores entre bandas) */
+    --darkYellow:#493911;
+    --darkBlue:#535670;
+    --darkGreen:#004134;
+    --darkRed:#420204;
+
+    /* Neutros base (modo claro por defecto) */
+    --bg:#ffffff;
+    --text:#1b1f22;
+    --muted:#5b6a74;
+    --border:#e6eaee;
+
+    /* Donut / separadores / acento */
+    --hole:#ffffff;        /* color del hueco central */
+    --divider:#ffffff;     /* separadores visuales */
+    --accent:#2c7be5;      /* acento para sombras/bordes dinámicos */
+    --shadow:0 20px 40px rgba(0,0,0,0.08);
+    --inner-shadow:0 2px 10px rgba(0,0,0,0.06) inset;
+
+    /* Mini-card fondo */
+    --card-bg:#ffffff;
+  }
+
+  /* 🌙 Oscuro */
+  body.dark {
+    --bg:#0f141c;
+    --text:#e6edf3;
+    --muted:#9aa5b1;
+    --border:#1f2a36;
+
+    --hole:#111822;
+    --divider:#e6edf3;
+    --accent:#7aa2ff;
+    --shadow:0 24px 52px rgba(0,0,0,0.45);
+    --inner-shadow:0 2px 10px rgba(0,0,0,0.35) inset;
+
+    --card-bg:#111822;
+  }
+
+  /* 🌊 Azul corporativo */
+  body.blue {
+    --bg:#e8f0ff;
+    --text:#0f172a;
+    --muted:#334155;
+    --border:#cdd9f5;
+
+    --hole:#f8fbff;
+    --divider:#0f172a;
+    --accent:#2563eb;
+    --shadow:0 24px 52px rgba(30,64,175,0.25);
+    --inner-shadow:0 2px 10px rgba(30,64,175,0.18) inset;
+
+    --card-bg:#f8fbff;
+  }
+
+  /* =========================================
+     🧱 Base y layout
+     ========================================= */
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    transition: background .25s ease, color .25s ease;
+  }
+
+  /* Botón selector de tema */
+  .theme-toggle {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    background: var(--card-bg);
+    color: var(--text);
+    border: 1px solid var(--border);
+    padding: 10px 14px;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    box-shadow: 0 10px 22px rgba(0,0,0,.15);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: all .25s ease;
+    z-index: 10;
+  }
+  .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+  /* Contenedor general con área extra para ubicar objetos alrededor */
+  .chart {
+    position: relative;
+    width: 560px;  /* 360 + margen a cada lado */
+    height: 560px; /* 360 + margen arriba/abajo */
+    padding: 100px; /* espacio externo para ubicar objetos */
+    margin: 0 auto;
+  }
+
+  /* ===== Donut (NO modificar su posición) ===== */
+  .donut {
+    position: absolute;
+    top: 50%; left: 50%;
+    width: 360px;
+    height: 360px;
+    transform: translate(-50%, -50%);
+    border-radius: 50%;
+    background: conic-gradient(
+      #89a004 0deg 70deg,
+      #feffa9 70deg 90deg,
+      #019c4f 90deg 110deg,
+      #feffa9 110deg 180deg,
+      #019c4f 180deg 195deg,
+      #feffa9 195deg 270deg,
+      #019c4f 270deg 330deg,
+      #feffa9 330deg 360deg
+    );
+    box-shadow: var(--shadow);
+  }
+
+  /* Hueco central fijo */
+  .donut::after {
+    content: "";
+    position: absolute;
+    top: 90px;
+    left: 90px;
+    width: 180px;
+    height: 180px;
+    background: var(--hole);
+    border-radius: 50%;
+    box-shadow: var(--inner-shadow);
+    transition: background .25s ease, box-shadow .25s ease;
+  }
+
+  /* Separadores visuales (más anchos y visibles) */
+  .divider {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background:
+      /* Separador vertical (más ancho) */
+      linear-gradient(var(--divider), var(--divider)) center / 20px 100% no-repeat,
+      /* Separador horizontal (más grueso) */
+      linear-gradient(90deg, var(--divider), var(--divider)) center / 100% 18px no-repeat;
+    pointer-events: none;
+    transition: background .25s ease;
+  }
+
+  /* ===== Utilidades de posicionamiento configurable ===== */
+  /* Polar: usa --angle (en deg) + --radius (en px) respecto al centro del donut */
+  .place-polar{
+    position:absolute;
+    top:50%; left:50%;
+    transform:
+      rotate(var(--angle, 0deg))
+      translateX(var(--radius, 200px))
+      rotate(calc(-1 * var(--angle, 0deg)));
+    transform-origin: center center;
+  }
+
+  /* Cartesiano: usa --x y --y (en px) respecto al centro del donut */
+  .place-xy{
+    position:absolute;
+    top:50%; left:50%;
+    transform: translate(calc(-50% + var(--x, 0px)), calc(-50% + var(--y, 0px)));
+  }
+
+  /* ===== Etiquetas de conteo (cerca de las bandas) ===== */
+  .badge{
+    display:inline-flex;
+    align-items:center;
+    gap:8px;
+    padding:6px 10px;
+    border-radius:999px;
+    font-weight:700;
+    border:1px solid currentColor;
+    background: color-mix(in oklab, currentColor 16%, var(--card-bg));
+    color: currentColor;
+    box-shadow: 0 6px 14px rgba(0,0,0,0.18);
+    pointer-events:none;
+    user-select:none;
+    transition: background .25s ease, color .25s ease, border-color .25s ease, box-shadow .25s ease;
+  }
+  .badge .dot{
+    width:10px; height:10px; border-radius:50%;
+    background: currentColor;
+  }
+  /* Colores para badges por banda */
+  .badge.yellow{ color: var(--yellow); }
+  .badge.blue  { color: var(--blue); }
+  .badge.green { color: var(--green); }
+  .badge.red   { color: var(--red); }
+
+  /* ===== Mini-cards configurables (nombre + porcentaje) ===== */
+  .mini-card{
+    width: 200px;
+    background: var(--card-bg);
+    border:1px solid var(--border);
+    border-left:6px solid var(--accent, #888);
+    border-radius:12px;
+    padding:10px 12px;
+    box-shadow: 0 12px 26px color-mix(in oklab, var(--accent, #888) 22%, transparent);
+    transition: background .25s ease, color .25s ease, border-color .25s ease, box-shadow .25s ease;
+  }
+  .mini-card .title{
+    margin:0;
+    font-size:0.96rem;
+    font-weight:800;
+    color: var(--accent, #888);
+  }
+  .mini-card .meta{
+    margin:4px 0 0 0;
+    font-size:0.92rem;
+    color:var(--muted);
+  }
+  /* Acentos por color (para el borde y sombra) */
+  .mini-card.yellow{ --accent: var(--yellow); }
+  .mini-card.blue  { --accent: var(--blue); }
+  .mini-card.green { --accent: var(--green); }
+  .mini-card.red   { --accent: var(--red); }
+</style>
+</head>
+<body class="light">
+
+<!-- Botón de tema -->
+<button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">
+  🎨 Tema: Claro
+</button>
+
+<div class="chart">
+  <!-- Donut fijo -->
+  <div class="donut">
+    <div class="divider"></div>
+  </div>
+
+  <!-- ===== Etiquetas de conteo: POSICIÓN POLAR (ángulo + radio) ===== -->
+  <!-- Amarillo: punto medio ~ 2.5deg -->
+  <div class="place-polar" style="--angle: 219deg; --radius: 210px;">
+    <div class="badge red"><span class="dot"></span>281</div>
+  </div>
+
+  <!-- Azul: punto medio ~ (90 + 174)/2 = 132deg -->
+  <div class="place-polar" style="--angle: 315deg; --radius: 180px;">
+    <div class="badge red"><span class="dot"></span>32</div>
+  </div>
+
+  <!-- Verde: punto medio ~ (180 + 258)/2 = 219deg -->
+  <div class="place-polar" style="--angle: 397deg; --radius: 160px;">
+    <div class="badge red"><span class="dot"></span>441</div>
+  </div>
+
+  <!-- Rojo: punto medio ~ (270 + 275)/2 = 272.5deg -->
+  <div class="place-polar" style="--angle: 510deg; --radius: 190px;">
+    <div class="badge red"><span class="dot"></span>473</div>
+  </div>
+
+  <!-- ===== Mini-cards: POSICIÓN CARTESIANA (x, y) respecto al centro ===== -->
+  <!-- Esquina superior izquierda aprox (x:-210, y:-210) -->
+  <div class="mini-card yellow place-xy" style="--x: -210px; --y: -170px;">
+    <h4 class="title">Bancolombia</h4>
+    <p class="meta">Actualizados: <strong>1852</strong></p>
+  </div>
+
+  <!-- Esquina superior derecha aprox (x:210, y:-210) -->
+  <div class="mini-card blue place-xy" style="--x: 210px; --y: -170px;">
+    <h4 class="title">Bam</h4>
+    <p class="meta">Actualizados: <strong>448</strong></p>
+  </div>
+
+  <!-- Esquina inferior izquierda aprox (x:-210, y:210) -->
+  <div class="mini-card red place-xy" style="--x: 210px; --y: 170px;">
+    <h4 class="title">Banistmo</h4>
+    <p class="meta">Actualizados: <strong>11</strong></p>
+  </div>
+
+  <!-- Esquina inferior derecha aprox (x:210, y:210) -->
+  <div class="mini-card green place-xy" style="--x: -210px; --y: 170px;">
+    <h4 class="title">Baes</h4>
+    <p class="meta">Actualizados: <strong>29</strong></p>
+  </div>
+</div>
+
+<!-- ================================
+     JS: alternar temas (claro, oscuro, azul)
+     ================================ -->
+<script>
+  const btn = document.getElementById('themeBtn');
+  const themes = ['light', 'dark', 'blue'];
+  let index = 0;
+
+  function applyTheme() {
+    document.body.classList.remove('light', 'dark', 'blue');
+    document.body.classList.add(themes[index]);
+
+    btn.textContent =
+      themes[index] === 'light' ? '🎨 Tema: Claro' :
+      themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+                                  '🎨 Tema: Azul';
+  }
+
+  btn.addEventListener('click', () => {
+    index = (index + 1) % themes.length;
+    applyTheme();
+    // Para recordar preferencia:
+    // localStorage.setItem('donut4-theme', themes[index]);
+  });
+
+  // Inicial (o desde localStorage)
+  // const saved = localStorage.getItem('donut4-theme');
+  // index = saved ? themes.indexOf(saved) : 0;
+
+  applyTheme();
+</script>
+
+</body>
+</html>

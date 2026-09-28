@@ -20,9 +20,10 @@ from src.services.report_builder import (
 from src.services.trendmicro_api import OperationCancelled, TrendMicroApiError, TrendMicroClient
 from src.ui.auth_config_dialog import open_auth_config_dialog
 from src.ui.clients_dialog import open_clients_dialog
-from src.ui.components import menu_item, role_chip, section_card, side_menu, stat_tile
+from src.ui.components import menu_item, role_chip, section_card, side_menu, stat_tile, step_badge
 from src.ui.log_panel import LogPanel
 from src.ui.login_view import LoginView
+from src.ui.monthly_report_view import MonthlyReportView
 from src.utils.paths import (
     assets_dir,
     groups_cache_file,
@@ -37,9 +38,11 @@ APP_CONTACT = "desarrollo1@interlan.com.co"
 
 
 class AppController:
-    def __init__(self, page: ft.Page, auth_config: AuthConfig, current_user_email: str):
+    def __init__(self, page: ft.Page, auth_config: AuthConfig, current_user_email: str, on_logout):
         self.page = page
         self.auth_config = auth_config
+        self.current_user_email = current_user_email
+        self._on_logout = on_logout
         self.is_admin = auth_config.is_admin(current_user_email)
         self.store = ClientStore.load()
         self.selected_client_name: str | None = None
@@ -51,6 +54,8 @@ class AppController:
         self._cancel_event = threading.Event()
         self._config_expanded = False
         self._help_expanded = False
+        self._active_module = "firmas"
+        self.monthly_view: MonthlyReportView | None = None
 
         self.log_panel = LogPanel()
 
@@ -93,6 +98,9 @@ class AppController:
 
         self.theme_toggle = ft.IconButton(
             icon=ft.Icons.DARK_MODE_OUTLINED, tooltip="Cambiar tema", on_click=self._toggle_theme
+        )
+        self.logout_button = ft.IconButton(
+            icon=ft.Icons.LOGOUT, tooltip="Cerrar sesión", on_click=self._on_logout_click
         )
 
     # ------------------------------------------------------------------ UI
@@ -161,17 +169,45 @@ class AppController:
             visible=self._help_expanded,
             controls=[
                 menu_item(ft.Icons.INFO_OUTLINE, "Acerca de", indent=True, on_click=self._open_about),
-                menu_item(ft.Icons.MENU_BOOK_OUTLINED, "Uso de la app", enabled=False, indent=True, badge="Pronto"),
+                menu_item(ft.Icons.MENU_BOOK_OUTLINED, "Uso de la app", indent=True, on_click=self._open_usage_guide),
             ],
         )
         return side_menu([
-            menu_item(ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips", active=True),
+            menu_item(
+                ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips", active=self._active_module == "firmas",
+                on_click=lambda e: self._select_module("firmas"),
+            ),
             menu_item(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", enabled=False, badge="Pronto"),
+            menu_item(
+                ft.Icons.CALENDAR_MONTH_OUTLINED, "Informe mensual", active=self._active_module == "informe",
+                on_click=lambda e: self._select_module("informe"),
+            ),
             config_header,
             self._config_submenu,
             help_header,
             self._help_submenu,
         ])
+
+    def _select_module(self, module: str):
+        """Cambia el panel central entre módulos. Cada módulo conserva su estado (y sus tareas en
+        curso) al salir y volver; el panel de Actividad es compartido."""
+        if module == self._active_module:
+            return
+        self._active_module = module
+        if module == "informe":
+            if self.monthly_view is None:
+                self.monthly_view = MonthlyReportView(self.page, self.log_panel)
+                self._monthly_panel = self.monthly_view.build()
+            self._module_container.content = self._monthly_panel
+            # Actividad (expand=11) queda al 80% de su ancho en Firmas: 11/25 = 44% vs 11/20 = 55%.
+            self._module_container.expand = 14
+        else:
+            self._module_container.content = self._firmas_panel
+            self._module_container.expand = 9
+        self._side_menu_holder.content = self._build_side_menu()
+        self.page.update()
+        if module == "informe":
+            self.monthly_view.on_show()
 
     def _toggle_config_menu(self, e):
         self._config_expanded = not self._config_expanded
@@ -197,6 +233,72 @@ class AppController:
                     ft.Text(f"Propietario: {APP_OWNER}", size=13, selectable=True),
                     ft.Text(f"Contacto: {APP_CONTACT}", size=13, selectable=True),
                 ],
+            ),
+            actions=[ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dialog)
+
+    def _open_usage_guide(self, e):
+        steps = [
+            (
+                "Selecciona un cliente",
+                "Elige el cliente sobre el que quieres trabajar en el desplegable 'Cliente'. "
+                "Si no aparece en la lista, un administrador puede agregarlo desde "
+                "Configuración → Gestionar clientes.",
+            ),
+            (
+                "Actualiza las reglas IPS",
+                "Botón '1. Actualizar reglas IPS': descarga y guarda en caché todas las reglas "
+                "de Intrusion Prevention de Trend Micro Cloud One. Es el único paso obligatorio "
+                "antes de generar cualquier reporte.",
+            ),
+            (
+                "Actualiza grupos / filiales (opcional)",
+                "Botón '2. Actualizar grupos / filiales': descarga los grupos de cómputo para "
+                "que los reportes muestren el nombre de la filial en vez del ID numérico.",
+            ),
+            (
+                "Genera el reporte de firmas",
+                "Botón '3. Generar reporte de firmas': cruza los equipos del cliente con las "
+                "reglas IPS asignadas y genera un Excel en la carpeta de reportes.",
+            ),
+            (
+                "Genera el reporte de recomendaciones",
+                "Botón '4. Generar reporte de recomendaciones': revisa equipo por equipo las "
+                "reglas recomendadas para asignar o quitar. Puede tardar bastante con muchos "
+                "equipos; si se interrumpe o la cancelas, retómala desde la posición indicada "
+                "en 'Reanudar desde posición'.",
+            ),
+            (
+                "Revisa el progreso",
+                "El panel 'Actividad' muestra cada acción con su resultado (éxito, advertencia "
+                "o error), y 'Abrir carpeta de reportes' en el pie de página abre directamente "
+                "los Excel generados.",
+            ),
+        ]
+        step_rows = [
+            ft.Row(
+                spacing=10,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                controls=[
+                    step_badge(i, active=True),
+                    ft.Column(
+                        spacing=2,
+                        expand=True,
+                        controls=[
+                            ft.Text(title, size=13, weight=ft.FontWeight.W_600, selectable=True),
+                            ft.Text(description, size=12, color=theme.MUTED_LIGHT, selectable=True),
+                        ],
+                    ),
+                ],
+            )
+            for i, (title, description) in enumerate(steps, start=1)
+        ]
+        dialog = ft.AlertDialog(
+            title=ft.Text("Uso de la app", selectable=True),
+            content=ft.Container(
+                width=420,
+                content=ft.Column(spacing=14, tight=True, scroll=ft.ScrollMode.AUTO, height=460, controls=step_rows),
             ),
             actions=[ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog())],
         )
@@ -240,6 +342,7 @@ class AppController:
                             ft.Image(src=str(assets_dir() / "logo2.png"), height=32, fit=ft.BoxFit.CONTAIN),
                             role_chip(self.is_admin),
                             self.theme_toggle,
+                            self.logout_button,
                         ],
                     ),
                 ],
@@ -315,6 +418,10 @@ class AppController:
             ),
         )
 
+        self._firmas_panel = ft.Column(spacing=9, controls=[client_card, process_card])
+        self._module_container = ft.Container(self._firmas_panel, expand=9)
+        self._side_menu_holder = ft.Container(self._build_side_menu(), col={"xs": 12, "md": 3})
+
         body = ft.Container(
             expand=True,
             padding=14,
@@ -326,19 +433,13 @@ class AppController:
                         spacing=9,
                         run_spacing=9,
                         controls=[
-                            ft.Container(
-                                self._build_side_menu(),
-                                col={"xs": 12, "md": 3},
-                            ),
+                            self._side_menu_holder,
                             ft.Container(
                                 ft.Row(
                                     spacing=9,
                                     vertical_alignment=ft.CrossAxisAlignment.START,
                                     controls=[
-                                        ft.Container(
-                                            ft.Column(spacing=9, controls=[client_card, process_card]),
-                                            expand=9,
-                                        ),
+                                        self._module_container,
                                         ft.Container(activity_card, expand=11),
                                     ],
                                 ),
@@ -453,6 +554,26 @@ class AppController:
         self.page.bgcolor = theme.SURFACE_DARK if not is_dark else theme.SURFACE_LIGHT
         self.theme_toggle.icon = ft.Icons.LIGHT_MODE_OUTLINED if not is_dark else ft.Icons.DARK_MODE_OUTLINED
         self.page.update()
+
+    def _on_logout_click(self, e):
+        def confirm(e):
+            self.page.pop_dialog()
+            if self._active_task and not self._active_task.done():
+                self._cancel_event.set()
+                self._active_task.cancel()
+            self._on_logout()
+
+        dialog = ft.AlertDialog(
+            title=ft.Text("Cerrar sesión", selectable=True),
+            content=ft.Text(
+                f"¿Seguro que quieres cerrar la sesión de {self.current_user_email}?", selectable=True
+            ),
+            actions=[
+                ft.TextButton("Cancelar", on_click=lambda e: self.page.pop_dialog()),
+                ft.FilledButton("Cerrar sesión", on_click=confirm),
+            ],
+        )
+        self.page.show_dialog(dialog)
 
     def _open_output_folder(self, e):
         os.startfile(output_dir())
@@ -702,11 +823,17 @@ def main(page: ft.Page) -> None:
 
     auth_config = AuthConfig.load()
 
+    def show_login():
+        page.controls.clear()
+        login_view = LoginView(page, auth_config)
+        page.add(login_view.build(on_success=show_app))
+        page.update()
+
     def show_app(user_email: str):
         page.controls.clear()
         page.window.maximized = True
         page.window.update()
-        controller = AppController(page, auth_config, user_email)
+        controller = AppController(page, auth_config, user_email, on_logout=show_login)
         page.add(controller.build())
         controller.log_panel.mounted = True
         page.update()
@@ -725,5 +852,4 @@ def main(page: ft.Page) -> None:
         )
         return
 
-    login_view = LoginView(page, auth_config)
-    page.add(login_view.build(on_success=show_app))
+    show_login()

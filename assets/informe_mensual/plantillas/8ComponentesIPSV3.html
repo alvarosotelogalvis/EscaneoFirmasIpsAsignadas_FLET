@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Intrusiones</title>
+
+<style>
+body {
+    font-family: "Segoe UI", Arial;
+    background: #f3f4f6;
+    margin: 0;
+    padding: 30px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+
+/* TITULOS */
+h1 { 
+    margin-bottom: 6px; 
+    font-size: 32px;
+}
+
+.sub { 
+    color: #6b7280; 
+    margin-bottom: 28px; 
+    font-size: 18px;
+}
+
+/* CONTENEDOR */
+.cards {
+    width: 65%;
+    display: flex;
+    justify-content: space-between;
+    gap: 18px;
+}
+
+/* TARJETA */
+.card {
+    flex: 1;
+    border-radius: 18px;
+    padding: 22px;
+    color: white;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 200px;
+}
+
+/* COLORES */
+.card:nth-child(1) { background: #0ea5a4; }
+.card:nth-child(2) { background: #1f2937; }
+.card:nth-child(3) { background: #334155; }
+
+/* 🔥 CONTENEDOR SUPERIOR */
+
+.top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;  /* 🔥 cambia de flex-start a center */
+    width: 100%;
+}
+
+/* BLOQUE IZQUIERDA */
+.top-left {
+    display: flex;
+    flex-direction: column;
+}
+
+/* TITULO */
+.title {
+    
+font-size: 20px;
+    font-weight: 600;
+    opacity: 0.95;
+
+}
+
+/* TOTAL */
+.total {
+    font-size: 40px;
+    font-weight: bold;
+}
+
+.label-total {
+    font-size: 15px;
+    opacity: 0.85;
+}
+
+/* ICONO */
+
+.icon {
+   
+font-size: 52px;              /* 🔥 más grande */
+    background: rgba(255,255,255,0.25); /* 🔥 más contraste */
+    padding: 14px;                /* 🔥 más espacio interno */
+    border-radius: 16px;
+    line-height: 1;
+
+}
+
+
+/* SEPARADOR */
+.separator {
+    width: 50%;
+    height: 2px;
+    background: rgba(255,255,255,0.35);
+    margin: 16px auto;
+    border-radius: 2px;
+}
+
+/* METRICAS */
+.metrics {
+    display: flex;
+    justify-content: space-between;
+}
+
+/* METRIC */
+.metric {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    font-size: 15px;
+}
+
+/* VALOR */
+.metric-value {
+    font-size: 18px;
+    font-weight: bold;
+}
+
+/* BADGE */
+.metric-pct {
+    margin-top: 6px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    font-weight: bold;
+    font-size: 16px;
+}
+
+/* COLORES */
+.metric-pct.red {
+    background: #fee2e2;
+    color: #dc2626;
+}
+
+.metric-pct.green {
+    background: #dcfce7;
+    color: #16a34a;
+}
+
+/* LABEL */
+.metric-label {
+    margin-top: 6px;
+    text-align: center;
+    opacity: 0.9;
+    font-size: 14px;
+}
+</style>
+</head>
+
+<body>
+
+<h1>Intentos de intrusion</h1>
+<div class="sub">Periodo actual</div>
+
+<div class="cards" id="cards"></div>
+
+<script>
+const data = [
+    { linea: "Bancolombia", total: 600, critAlt: 410, accion: 280 },
+    { linea: "Bam", total: 420, critAlt: 271, accion: 180 },
+    { linea: "Baes", total: 300, critAlt: 195, accion: 120 }
+];
+
+const container = document.getElementById("cards");
+
+data.forEach(d => {
+
+    const pctCA = (d.critAlt / d.total) * 100;
+    const pctAccion = (d.accion / d.total) * 100;
+
+    const el = document.createElement("div");
+    el.className = "card";
+
+    el.innerHTML = `
+        <div class="top">
+            <div class="top-left">
+                <div class="title">${d.linea}</div>
+                <div class="total">${d.total}</div>
+                <div class="label-total">Total</div>
+            </div>
+
+            <div class="icon">🛡️</div>
+        </div>
+
+        <div class="separator"></div>
+
+        <div class="metrics">
+
+            <div class="metric">
+                <div class="metric-value">${d.critAlt}</div>
+                <div class="metric-pct red">${pctCA.toFixed(1)}%</div>
+                <div class="metric-label">Críticos y altos</div>
+            </div>
+
+            <div class="metric">
+                <div class="metric-value">${d.accion}</div>
+                <div class="metric-pct green">${pctAccion.toFixed(1)}%</div>
+                <div class="metric-label">Intentos con reset</div>
+            </div>
+
+        </div>
+    `;
+
+    container.appendChild(el);
+});
+</script>
+
+</body>
+</html>

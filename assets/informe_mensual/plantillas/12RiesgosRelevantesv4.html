@@ -1,0 +1,407 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Riesgo relevante contenido — Server & Workload Protection</title>
+  <style>
+    /* ============================
+       Temas mediante variables CSS
+       ============================ */
+    :root {
+      /* Tema oscuro por defecto (base) */
+      --bg:#0f141c;         --surface:#111822;       --text:#e6edf3;
+      --muted:#9aa5b1;      --border:#1f2a36;        --accent:#7aa2ff;
+      --shadow-sm:0 10px 24px rgba(0,0,0,0.35);
+      --shadow-md:0 20px 44px rgba(0,0,0,0.45);
+      --radius:16px;
+
+      /* Severidades (gradiente y sombra tonal) */
+      --sev-critica-1:#8B0000; --sev-critica-2:#B22222;
+      --sev-alta-1:#D32F2F;    --sev-alta-2:#E53935;
+      --sev-media-1:#F57C00;   --sev-media-2:#FB8C00;
+      --sev-baja-1:#388E3C;    --sev-baja-2:#43A047;
+    }
+
+    /* 🌞 Tema claro */
+    body.light {
+      --bg:#f5f6fa;         --surface:#ffffff;       --text:#0f172a;
+      --muted:#334155;      --border:#e5e7eb;        --accent:#2563eb;
+      --shadow-sm:0 8px 20px rgba(0,0,0,0.10);
+      --shadow-md:0 16px 36px rgba(0,0,0,0.12);
+    }
+
+    /* 🌊 Tema azul corporativo */
+    body.blue {
+      --bg:#e8f0ff;         --surface:#f8fbff;       --text:#0f172a;
+      --muted:#334155;      --border:#cdd9f5;        --accent:#2563eb;
+      --shadow-sm:0 8px 20px rgba(30,64,175,0.20);
+      --shadow-md:0 16px 36px rgba(30,64,175,0.25);
+    }
+
+    /* Base */
+    html, body {
+      background: var(--bg);
+      color: var(--text);
+      margin: 0; padding: 0;
+      font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, "Noto Sans";
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      line-height: 1.35;
+      height: 100%;
+      transition: background .25s ease, color .25s ease;
+    }
+
+    /* Página ocupa el alto completo del viewport (sin scroll) */
+    .page {
+      height: 100vh;
+      display: grid;
+      grid-template-rows: auto 1fr auto; /* header | contenido | footer */
+      max-width: 1100px;
+      margin: 0 auto;
+      padding: 12px 16px;
+      box-sizing: border-box;
+      gap: 8px;
+    }
+
+    /* ============================
+       Header: icono ocupa ambas filas
+       ============================ */
+    .header {
+      display: grid;
+      grid-template-columns: clamp(44px, 6vw, 64px) 1fr; /* icono fijo | textos */
+      grid-template-rows: auto auto;   /* título | subtítulo */
+      column-gap: 12px;
+      align-items: center;
+    }
+
+    .title-icon-wrap {
+      grid-column: 1 / 2;
+      grid-row: 1 / 3;     /* ocupa las dos filas */
+      display: grid;
+      align-items: center;
+      justify-items: center;
+      height: 100%;
+    }
+
+    .title-icon {
+      width: 100%;         /* llena la columna fija */
+      height: auto;
+      color: var(--text);  /* el SVG usa currentColor */
+      filter: drop-shadow(0 2px 6px rgba(0,0,0,0.35));
+      transition: color .25s ease;
+    }
+
+    .title {
+      grid-column: 2 / 3;
+      grid-row: 1 / 2;
+      font-size: clamp(18px, 3.2vw, 28px);
+      font-weight: 800;
+      letter-spacing: .2px;
+      margin: 0;
+    }
+
+    .subtitle {
+      grid-column: 2 / 3;
+      grid-row: 2 / 3;
+      font-size: clamp(12px, 2vw, 14px);
+      color: var(--muted);
+      margin: 0;
+    }
+
+    /* ============================
+       Botón selector de tema
+       ============================ */
+    .theme-toggle {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      font-size: 13px;
+      box-shadow: var(--shadow-sm);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: transform .15s ease, opacity .2s ease, background .25s ease, color .25s ease, border-color .25s ease;
+      z-index: 1000;
+    }
+    .theme-toggle:hover { transform: translateY(-1px); opacity: .95; }
+
+    /* ============================
+       Contenido central
+       ============================ */
+    .content {
+      display: grid;
+      place-items: center;
+    }
+
+    .risk-card {
+      position: relative;
+      width: 100%;
+      max-width: 1000px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-md);
+      padding: clamp(12px, 2.4vw, 18px) clamp(12px, 2.4vw, 20px) clamp(12px, 2.4vw, 18px) clamp(12px, 2.4vw, 24px);
+      overflow: clip;
+      transition: background .25s ease, border-color .25s ease, box-shadow .25s ease;
+    }
+
+    /* Franja vertical izquierda de severidad + sombra tonal */
+    .risk-card::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 8px;
+      background: var(--border);
+    }
+    .sev-critica::before{background:linear-gradient(180deg,var(--sev-critica-1),var(--sev-critica-2));}
+    .sev-alta::before{background:linear-gradient(180deg,var(--sev-alta-1),var(--sev-alta-2));}
+    .sev-media::before{background:linear-gradient(180deg,var(--sev-media-1),var(--sev-media-2));}
+    .sev-baja::before{background:linear-gradient(180deg,var(--sev-baja-1),var(--sev-baja-2));}
+
+    .sev-critica{box-shadow:0 14px 36px color-mix(in oklab, var(--sev-critica-2) 28%, transparent);}
+    .sev-alta{box-shadow:0 14px 36px color-mix(in oklab, var(--sev-alta-2) 26%, transparent);}
+    .sev-media{box-shadow:0 14px 36px color-mix(in oklab, var(--sev-media-2) 24%, transparent);}
+    .sev-baja{box-shadow:0 14px 36px color-mix(in oklab, var(--sev-baja-2) 22%, transparent);}
+
+    /* Secciones internas en 3 columnas */
+    .sections {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: clamp(8px, 1.6vw, 12px);
+      align-items: start;
+    }
+    @media (max-width: 900px) { .sections { grid-template-columns: 1fr 1fr; } }
+    @media (max-width: 640px) { .sections { grid-template-columns: 1fr; } }
+
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: clamp(8px, 1.6vw, 12px);
+      box-shadow: var(--shadow-sm);
+      min-height: 0;
+      transition: background .25s ease, border-color .25s ease, box-shadow .25s ease;
+    }
+
+    .section-title {
+      font-size: clamp(13px, 2.2vw, 15px);
+      font-weight: 800;
+      margin-bottom: clamp(6px, 1.2vw, 8px);
+    }
+
+    .pair { display: grid; grid-template-columns: 1fr; gap: 6px; }
+    .label { font-size: clamp(11px, 1.8vw, 13px); color: var(--muted); }
+    .text  { font-size: clamp(12px, 2vw, 14px);  color: var(--text); }
+
+    /* Badges */
+    .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: clamp(10px, 1.8vw, 12px);
+      font-weight: 700; color: #fff;
+      padding: 6px 10px; border-radius: 999px;
+      background: linear-gradient(90deg,#6c7a89,#95a5a6);
+    }
+    .badge.sev-critica{background:linear-gradient(90deg,var(--sev-critica-1),var(--sev-critica-2));}
+    .badge.sev-alta{background:linear-gradient(90deg,var(--sev-alta-1),var(--sev-alta-2));}
+    .badge.sev-media{background:linear-gradient(90deg,var(--sev-media-1),var(--sev-media-2));}
+    .badge.sev-baja{background:linear-gradient(90deg,var(--sev-baja-1),var(--sev-baja-2));}
+    .badge.availability{background:linear-gradient(90deg,#7c4dff,#b388ff);}
+    .badge.confidentiality{background:linear-gradient(90deg,#00b8d9,#4bd3e6);}
+
+    /* Footer compacto */
+    .footer {
+      text-align: right;
+      font-size: clamp(10px, 1.8vw, 12px);
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body class="dark">
+  <!-- Botón de tema -->
+  <button class="theme-toggle" id="themeBtn" aria-label="Cambiar tema">🎨 Tema: Oscuro</button>
+
+  <main class="page" aria-label="Reporte de riesgo contenido">
+    <!-- Header: el ícono ocupa el alto del título + subtítulo -->
+    <header class="header">
+      <div class="title-icon-wrap" aria-hidden="true">
+        <!-- SVG: shield + server (protección de equipos/servidores) -->
+        <svg class="title-icon" viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Protección de servidores">
+          <!-- Rack / servidor -->
+          <rect x="20" y="8" width="22" height="12" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <rect x="20" y="22" width="22" height="12" rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <rect x="20" y="36" width="22" height="6"  rx="2" ry="2" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <!-- Indicadores / LEDs -->
+          <circle cx="24" cy="14" r="1.6" fill="currentColor"/>
+          <circle cx="28" cy="14" r="1.6" fill="currentColor"/>
+          <circle cx="32" cy="14" r="1.6" fill="currentColor"/>
+          <circle cx="24" cy="28" r="1.6" fill="currentColor"/>
+          <circle cx="28" cy="28" r="1.6" fill="currentColor"/>
+          <circle cx="32" cy="28" r="1.6" fill="currentColor"/>
+          <!-- Shield de protección -->
+          <path d="M6 10c4.5-1.5 8.5-3 10-4 1.5 1 5.5 2.5 10 4v9c0 7.5-6.5 12.5-10 14-3.5-1.5-10-6.5-10-14v-9Z"
+                fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M11 15l3 3 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+
+      <h1 class="title">Riesgos relevantes contenidos</h1>
+      <p class="subtitle">Detecciones y mitigaciones del agente Server &amp; Workload Protection</p>
+    </header>
+
+    <!-- Contenido (modo oscuro por defecto, sin botones, vista 100vh) -->
+    <section class="content">
+      <article id="riskCard" class="risk-card sev-alta">
+        <div class="sections">
+          <!-- Columna 1: Equipo protegido -->
+          <div class="section">
+            <div class="section-title">¿Cuál equipo — fue protegido?</div>
+            <div class="pair">
+              <div class="label">Host / Servicio</div>
+              <div class="text" id="host">VSR-SAC-APP.agromercantil.com.gt</div>
+            </div>
+            <div class="pair">
+              <div class="label">Agente / Nodo</div>
+              <div class="text" id="agent">pbmdeapihs02</div>
+            </div>
+            <div class="badges" style="margin-top:8px;">
+              <span class="badge sev-alta" id="severityBadge">Severidad: Alta</span>
+              <!-- Muestra de todas las severidades (referencia visual) -->
+              <span class="badge sev-critica">Crítica</span>
+              <span class="badge sev-media">Media</span>
+              <span class="badge sev-baja">Baja</span>
+            </div>
+          </div>
+
+          <!-- Columna 2: Riesgo materializado -->
+          <div class="section">
+            <div class="section-title">¿Qué riesgo se intentó materializar?</div>
+            <div class="pair">
+              <div class="label">Riesgo principal</div>
+              <div class="text" id="riskMain">
+                Pérdida de confidencialidad / evasión de seguridad y posible DoS mediante rutas (URI) excesivas.
+              </div>
+            </div>
+            <div class="pair">
+              <div class="label">Descripción</div>
+              <div class="text" id="riskDesc">
+                Vulnerabilidad “URI Path Depth Exceeded”: intentos de saturar el servidor o evadir filtros usando URIs demasiado largas (p. ej. <code>/a/b/c/d/…</code>).
+              </div>
+            </div>
+            <div class="badges">
+              <span class="badge confidentiality">Confidencialidad</span>
+              <span class="badge availability">Disponibilidad</span>
+            </div>
+          </div>
+
+          <!-- Columna 3: Mitigación aplicada -->
+          <div class="section">
+            <div class="section-title">¿Qué se hizo?</div>
+            <div class="pair">
+              <div class="label">Regla / Control</div>
+              <div class="text" id="rule">Bloqueo de intrusión — Regla: <strong>URI Path Depth Exceeded</strong></div>
+            </div>
+            <div class="pair">
+              <div class="label">Acción y resultado</div>
+              <div class="text" id="action">
+                Se bloquearon solicitudes con profundidad de ruta anómala; sin impacto en disponibilidad.
+              </div>
+            </div>
+            <div class="pair">
+              <div class="label">Fechas</div>
+              <div class="text" id="events">16 y 21 de septiembre — intentos detectados y bloqueados.</div>
+            </div>
+          </div>
+        </div>
+      </article>
+    </section>
+
+    <footer class="footer">
+      Fuente: Detecciones del agente Server &amp; Workload Protection • Vista compacta 100vh
+    </footer>
+  </main>
+
+  <script>
+    // Alternar temas: Oscuro / Claro / Azul
+    const btn = document.getElementById('themeBtn');
+    const themes = ['dark', 'light', 'blue']; // orden de rotación
+    let index = 0; // inicia en oscuro
+
+    function applyTheme() {
+      document.body.classList.remove('dark', 'light', 'blue');
+      document.body.classList.add(themes[index]);
+
+      btn.textContent =
+        themes[index] === 'dark'  ? '🎨 Tema: Oscuro' :
+        themes[index] === 'light' ? '🎨 Tema: Claro'  :
+                                    '🎨 Tema: Azul';
+    }
+
+    btn.addEventListener('click', () => {
+      index = (index + 1) % themes.length;
+      applyTheme();
+      // Si quieres guardar preferencia:
+      // localStorage.setItem('risk-theme', themes[index]);
+    });
+
+    // Inicial (o desde localStorage)
+    // const saved = localStorage.getItem('risk-theme');
+    // index = saved ? themes.indexOf(saved) : 0;
+
+    applyTheme();
+
+    // ============================
+    // Tus datos dinámicos (severidad, textos, etc.)
+    // ============================
+    const RISK_DATA = {
+      host: "VSR-SAC-APP.agromercantil.com.gt",
+      agent: "pbmdeapihs02",
+      severity: "alta", // 'critica' | 'alta' | 'media' | 'baja'
+      riskMain: "Pérdida de confidencialidad / evasión de seguridad y posible DoS mediante rutas (URI) excesivas.",
+      description: "Vulnerabilidad “URI Path Depth Exceeded”: intentos de saturar el servidor o evadir filtros usando URIs demasiado largas.",
+      rule: "URI Path Depth Exceeded",
+      action: "Bloqueo de solicitudes con profundidad de ruta anómala; sin impacto en disponibilidad.",
+      events: "16 y 21 de septiembre — intentos detectados y bloqueados."
+    };
+
+    const severityClass = (sev) => {
+      switch ((sev||"").toLowerCase()){
+        case "critica": return "sev-critica";
+        case "alta":    return "sev-alta";
+        case "media":   return "sev-media";
+        case "baja":    return "sev-baja";
+        default:        return "sev-media";
+      }
+    };
+    const toLabel = (sev) => (sev||"").charAt(0).toUpperCase() + (sev||"").slice(1);
+
+    // Aplicar datos
+    document.getElementById("host").textContent = RISK_DATA.host;
+    document.getElementById("agent").textContent = RISK_DATA.agent;
+    document.getElementById("riskMain").textContent = RISK_DATA.riskMain;
+    document.getElementById("riskDesc").textContent = RISK_DATA.description;
+    document.getElementById("rule").innerHTML = `Bloqueo de intrusión — Regla: <strong>${RISK_DATA.rule}</strong>`;
+    document.getElementById("action").textContent = RISK_DATA.action;
+    document.getElementById("events").textContent = RISK_DATA.events;
+
+    const card = document.getElementById("riskCard");
+    const sevBadge = document.getElementById("severityBadge");
+    const sevClass = severityClass(RISK_DATA.severity);
+    card.classList.remove("sev-critica","sev-alta","sev-media","sev-baja");
+    card.classList.add(sevClass);
+    sevBadge.classList.remove("sev-critica","sev-alta","sev-media","sev-baja");
+    sevBadge.classList.add(sevClass);
+    sevBadge.textContent = `Severidad: ${toLabel(RISK_DATA.severity)}`;
+  </script>
+</body>
+</html>

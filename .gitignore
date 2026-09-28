@@ -1,6 +1,7 @@
 # Secretos y datos locales - nunca se versionan
 config/clients.json
 config/auth_config.json
+config/monthly_report.json
 cache/
 output/
 
