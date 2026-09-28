@@ -61,7 +61,7 @@ it from disk (`AppController._try_load_caches`) rather than requiring a re-downl
 the side menu (`AppController._select_module` swaps the central panel; the Activity panel is
 shared and each module keeps its own busy state). It ports, one view at a time, the monthly SWP
 report from the old Flask portal (`../ProyMejorasReporteBC/ProyNuevoInformeMensualSWP`, reference
-only — not imported). Pieces:
+only — not imported). Phase plan, progress and pending notes: `docs/INFORME_MENSUAL.md`. Pieces:
 - `catalog.py::VIEWS` — the report views in slide order. A view with `builder=None` shows as
   "Pronto"; porting a view means writing `builder(checklist, start, end) -> html` and setting it.
 - `checklist_loader.py` — reads `Checklist CWS Global.xlsx` with openpyxl read-only (no pandas:
@@ -78,7 +78,8 @@ only — not imported). Pieces:
   per KPI kind, month = month of the period's end date. Deliberately fixes the original's history
   bugs (unbounded append, reads not filtered by kind, inconsistent month key); `import_legacy`
   converts the old portal's `historial_kpis.json`.
-- `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`;
+- `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`,
+  `os_obsoletos.py`;
   `views/common.py::FILIALES` is the shared filial/card order). dbComputer holds one full
   inventory snapshot per load date (usually one per month), so views over it use
   `Table.latest_snapshot` inside the period instead of summing every row like the original did. Builders fill the

@@ -7,7 +7,7 @@ Cada vista se porta en su propia fase: mientras `builder` sea None, la UI la mue
 from dataclasses import dataclass
 from typing import Callable
 
-from src.services.monthly.views import equipos, licencias, versiones_agentes
+from src.services.monthly.views import equipos, licencias, os_obsoletos, versiones_agentes
 
 
 @dataclass(frozen=True)
@@ -35,7 +35,7 @@ VIEWS: list[ReportView] = [
     ),
     ReportView(
         "os_obsoletos", 5, "Sistemas operativos obsoletos",
-        "Checklist · dbComputer + Politicas sin dueño y SO", "OS_obsoletos2.html",
+        "Checklist · dbComputer + Politicas sin dueño y SO", os_obsoletos.TEMPLATE, builder=os_obsoletos.build,
     ),
     ReportView(
         "versiones_agentes", 6, "Versiones del agente",
