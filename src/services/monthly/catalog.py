@@ -7,6 +7,8 @@ Cada vista se porta en su propia fase: mientras `builder` sea None, la UI la mue
 from dataclasses import dataclass
 from typing import Callable
 
+from src.services.monthly.views import licencias
+
 
 @dataclass(frozen=True)
 class ReportView:
@@ -41,7 +43,7 @@ VIEWS: list[ReportView] = [
     ),
     ReportView(
         "licencias", 7, "Licenciamiento y alcanzabilidad",
-        "Checklist · 1. Informe mensual", "7LicenciamientoAlcanzabilidad.html",
+        "Checklist · 1. Informe mensual", licencias.TEMPLATE, builder=licencias.build,
     ),
     ReportView(
         "intentos_intrusion", 8, "Intentos de intrusión",

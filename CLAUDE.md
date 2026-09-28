@@ -78,6 +78,10 @@ only — not imported). Pieces:
   per KPI kind, month = month of the period's end date. Deliberately fixes the original's history
   bugs (unbounded append, reads not filtered by kind, inconsistent month key); `import_legacy`
   converts the old portal's `historial_kpis.json`.
+- `views/<vista>.py` — one builder per ported view (so far: `licencias.py`). Builders fill the
+  template by element `id` with `html_fill.set_text` / `set_attr` (regex-based stand-ins for the
+  original's BeautifulSoup calls — bs4 can't be installed behind the SSL proxy) and record their
+  KPI with `history.record`.
 - `templates.py` — templates are copied verbatim from the old portal into
   `assets/informe_mensual/plantillas/`; generated views go to `output/informe_mensual/` and open
   in the default browser (some templates pull Chart.js from a CDN).
