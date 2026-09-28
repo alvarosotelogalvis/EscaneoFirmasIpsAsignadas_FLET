@@ -6,15 +6,16 @@ así una carga del checklist en curso no bloquea el módulo de firmas, y vicever
 """
 
 import asyncio
+import calendar
 from pathlib import Path
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 
 import flet as ft
 
 from src import theme
 from src.services.monthly import history
 from src.services.monthly.catalog import VIEWS, ReportView
-from src.services.monthly.checklist_loader import ChecklistData, ChecklistError, load_checklist
+from src.services.monthly.checklist_loader import DATA_SHEETS, ChecklistData, ChecklistError, load_checklist
 from src.services.monthly.settings import MonthlyReportSettings
 from src.services.monthly.templates import open_in_browser, save_view
 from src.ui.components import section_card, stat_tile, step_badge
@@ -22,9 +23,9 @@ from src.ui.log_panel import LogPanel
 from src.utils.paths import monthly_output_dir
 
 
-def _previous_month_range(today: date) -> tuple[date, date]:
-    last_day = today.replace(day=1) - timedelta(days=1)
-    return last_day.replace(day=1), last_day
+def _current_month_range(today: date) -> tuple[date, date]:
+    last_day = calendar.monthrange(today.year, today.month)[1]
+    return today.replace(day=1), today.replace(day=last_day)
 
 
 class MonthlyReportView:
@@ -72,9 +73,15 @@ class MonthlyReportView:
         )
         self.coverage_text = ft.Text("", size=12, color=theme.MUTED_LIGHT, selectable=True)
 
-        start, end = _previous_month_range(date.today())
-        self.start_field = ft.TextField(label="Fecha inicio", value=start.isoformat(), width=150, dense=True)
-        self.end_field = ft.TextField(label="Fecha fin", value=end.isoformat(), width=150, dense=True)
+        start, end = _current_month_range(date.today())
+        self.start_field = ft.TextField(
+            label="Fecha inicio", value=start.isoformat(), width=150, dense=True,
+            on_blur=self._on_period_change, on_submit=self._on_period_change,
+        )
+        self.end_field = ft.TextField(
+            label="Fecha fin", value=end.isoformat(), width=150, dense=True,
+            on_blur=self._on_period_change, on_submit=self._on_period_change,
+        )
 
         self.progress = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
         self.status_text = ft.Text(
@@ -116,7 +123,7 @@ class MonthlyReportView:
             self.page,
             title="Periodo del informe",
             icon=ft.Icons.DATE_RANGE_OUTLINED,
-            subtitle="Formato AAAA-MM-DD. Por defecto, el mes anterior completo.",
+            subtitle="Formato AAAA-MM-DD. Por defecto, el mes actual completo; solo se usan los datos de este rango.",
             content=ft.Row(
                 spacing=5,
                 controls=[
@@ -176,24 +183,45 @@ class MonthlyReportView:
         self.page.run_task(self._load_async)
 
     def _refresh_stats(self, update: bool = True) -> None:
-        def rows(sheet: str) -> str:
-            if not self.checklist or sheet not in self.checklist.tables:
-                return "—"
-            return f"{len(self.checklist.tables[sheet].rows):,}".replace(",", ".")
+        """Los contadores reflejan solo las filas dentro del periodo elegido (el checklist completo
+        sigue en memoria para poder cambiar el periodo sin volver a leer el Excel)."""
+        start = self._parse_date(self.start_field.value)
+        end = self._parse_date(self.end_field.value)
+        period_ok = bool(start and end and start <= end)
+
+        counts: dict[str, int | None] = {}
+        for sheet in DATA_SHEETS:
+            if not self.checklist or sheet not in self.checklist.tables or not period_ok:
+                counts[sheet] = None
+            else:
+                table = self.checklist.tables[sheet]
+                counts[sheet] = len(table.filter_dates(DATA_SHEETS[sheet], start, end).rows)
+
+        def fmt(value: int | None) -> str:
+            return "—" if value is None else f"{value:,}".replace(",", ".")
 
         self._stats_row.controls = [
-            stat_tile("Equipos (dbComputer)", rows("dbComputer"), ft.Icons.COMPUTER_OUTLINED, theme.PRIMARY),
-            stat_tile("Intrusiones (dbIntrusion)", rows("dbIntrusion"), ft.Icons.GPP_MAYBE_OUTLINED, theme.WARNING),
+            stat_tile("Equipos en el periodo", fmt(counts["dbComputer"]), ft.Icons.COMPUTER_OUTLINED, theme.PRIMARY),
+            stat_tile("Intrusiones en el periodo", fmt(counts["dbIntrusion"]), ft.Icons.GPP_MAYBE_OUTLINED, theme.WARNING),
             stat_tile("Meses en histórico", str(history.months_count()), ft.Icons.HISTORY, theme.ACCENT),
         ]
 
-        coverage = []
-        if self.checklist:
-            for sheet in ("dbComputer", "dbIntrusion"):
-                span = self.checklist.date_range(sheet)
-                if span:
-                    coverage.append(f"{sheet}: {span[0].isoformat()} → {span[1].isoformat()}")
-        self.coverage_text.value = "   ·   ".join(coverage) if coverage else "Sin datos cargados."
+        if not self.checklist:
+            self.coverage_text.value = "Sin datos cargados."
+        elif not period_ok:
+            self.coverage_text.value = "Periodo inválido: revisa las fechas."
+        else:
+            text = f"Periodo: {start.isoformat()} → {end.isoformat()}"
+            # Aviso útil si el mes aún no tiene registros (p. ej. el checklist se actualiza con retraso).
+            empty = [sheet for sheet, n in counts.items() if n == 0]
+            if empty:
+                last_dates = []
+                for sheet in empty:
+                    span = self.checklist.date_range(sheet)
+                    if span:
+                        last_dates.append(f"{sheet} tiene datos hasta {span[1].isoformat()}")
+                text += "   ·   Sin registros en el periodo" + (f" ({'; '.join(last_dates)})" if last_dates else "")
+            self.coverage_text.value = text
         if update:
             self.page.update()
 
@@ -266,7 +294,7 @@ class MonthlyReportView:
         def on_change(e):
             if e.control.value:
                 field.value = e.control.value.date().isoformat()
-                self.page.update()
+                self._refresh_stats()
 
         picker = ft.DatePicker(
             value=datetime(current.year, current.month, current.day),
@@ -275,6 +303,9 @@ class MonthlyReportView:
             on_change=on_change,
         )
         self.page.show_dialog(picker)
+
+    def _on_period_change(self, e) -> None:
+        self._refresh_stats()
 
     @staticmethod
     def _parse_date(value: str | None) -> date | None:

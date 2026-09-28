@@ -98,7 +98,7 @@ plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador;
    reservada para leerlo vía Microsoft Graph más adelante.
 2. **Importar histórico anterior** (una sola vez): trae el `historial_kpis.json` del portal
    anterior para que las vistas puedan compararse contra los meses previos.
-3. Ajusta el **periodo** (por defecto, el mes anterior completo) y pulsa **Generar** en la vista
+3. Ajusta el **periodo** (por defecto, el mes actual completo; los contadores y las vistas solo usan las filas de ese rango) y pulsa **Generar** en la vista
    que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
 
 ## Autenticación

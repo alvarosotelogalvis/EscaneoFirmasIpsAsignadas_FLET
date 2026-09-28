@@ -420,7 +420,8 @@ class AppController:
 
         self._firmas_panel = ft.Column(spacing=9, controls=[client_card, process_card])
         self._module_container = ft.Container(self._firmas_panel, expand=9)
-        self._side_menu_holder = ft.Container(self._build_side_menu(), col={"xs": 12, "md": 3})
+        # Rejilla de 40 columnas (no 12) para que el menú ocupe 9/40 = 22,5%, el 90% del 3/12 original.
+        self._side_menu_holder = ft.Container(self._build_side_menu(), col={"xs": 40, "md": 9})
 
         body = ft.Container(
             expand=True,
@@ -430,6 +431,7 @@ class AppController:
                 scroll=ft.ScrollMode.AUTO,
                 controls=[
                     ft.ResponsiveRow(
+                        columns=40,
                         spacing=9,
                         run_spacing=9,
                         controls=[
@@ -443,7 +445,7 @@ class AppController:
                                         ft.Container(activity_card, expand=11),
                                     ],
                                 ),
-                                col={"xs": 12, "md": 9},
+                                col={"xs": 40, "md": 31},
                             ),
                         ],
                     ),
