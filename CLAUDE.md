@@ -78,7 +78,10 @@ only — not imported). Pieces:
   per KPI kind, month = month of the period's end date. Deliberately fixes the original's history
   bugs (unbounded append, reads not filtered by kind, inconsistent month key); `import_legacy`
   converts the old portal's `historial_kpis.json`.
-- `views/<vista>.py` — one builder per ported view (so far: `licencias.py`). Builders fill the
+- `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`;
+  `views/common.py::FILIALES` is the shared filial/card order). dbComputer holds one full
+  inventory snapshot per load date (usually one per month), so views over it use
+  `Table.latest_snapshot` inside the period instead of summing every row like the original did. Builders fill the
   template by element `id` with `html_fill.set_text` / `set_attr` (regex-based stand-ins for the
   original's BeautifulSoup calls — bs4 can't be installed behind the SSL proxy) and record their
   KPI with `history.record`.

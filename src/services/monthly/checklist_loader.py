@@ -64,6 +64,16 @@ class Table:
         rows = [row for row in self.rows if start <= row[i].date() <= end]
         return Table(headers=self.headers, rows=rows)
 
+    def latest_snapshot(self, column: str) -> "Table":
+        """Solo las filas del día más reciente en `column`. dbComputer trae una foto completa del
+        inventario por fecha de carga (normalmente una al mes); sumar varias fotos contaría los
+        mismos equipos más de una vez."""
+        if not self.rows:
+            return self
+        i = self.index(column)
+        latest = max(row[i] for row in self.rows).date()
+        return Table(headers=self.headers, rows=[row for row in self.rows if row[i].date() == latest])
+
 
 @dataclass
 class ChecklistData:

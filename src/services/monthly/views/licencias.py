@@ -18,16 +18,10 @@ from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.html_fill import set_attr, set_text
 from src.services.monthly.templates import read_template
+from src.services.monthly.views.common import FILIALES
 
 SHEET = "1. Informe mensual"
 TEMPLATE = "7LicenciamientoAlcanzabilidad.html"
-
-# (clave en el histórico, nombre en el Excel en mayúsculas, n° de tarjeta en la plantilla)
-FILIALES = [
-    ("Bancolombia", "BANCOLOMBIA", 1),
-    ("BAES", "BAES", 2),
-    ("BAM", "BAM", 3),
-]
 
 
 def read_licenses(checklist: ChecklistData) -> dict[str, dict]:
@@ -48,8 +42,8 @@ def read_licenses(checklist: ChecklistData) -> dict[str, dict]:
 
     result = {}
     missing = []
-    for key, excel_name, _ in FILIALES:
-        row = by_name.get(excel_name)
+    for key, _ in FILIALES:
+        row = by_name.get(key.upper())
         if row is None:
             missing.append(key)
             continue
@@ -80,7 +74,7 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
     licenses = read_licenses(checklist)
 
     doc = read_template(TEMPLATE)
-    for key, _, card in FILIALES:
+    for key, card in FILIALES:
         lic = licenses[key]
         doc = set_text(doc, f"LicTotal{card}", lic["total"])
         doc = set_text(doc, f"LicUsadas{card}", lic["usadas"])
