@@ -30,7 +30,16 @@ from src.services.trendmicro_api import (
     TrendMicroClient,
     TrendMicroConnectionError,
 )
-from src.services.vuln_csv_loader import EXPECTED_HEADERS, VulnCsvError, VulnRow, load_vuln_csv, write_vuln_csv
+from src.services.vuln_csv_loader import (
+    COLUMN_SPECS,
+    EXPECTED_HEADERS,
+    VulnCsvError,
+    VulnRow,
+    load_vuln_csv,
+    template_preview,
+    write_template,
+    write_vuln_csv,
+)
 from src.ui.components import section_card, stat_tile
 from src.ui.log_panel import LogPanel
 from src.utils.paths import vuln_output_dir
@@ -120,7 +129,25 @@ class VulnManagementView:
                 spacing=7,
                 controls=[
                     ft.Row(spacing=5, controls=[self.csv_field, self.btn_pick_csv]),
-                    self.csv_info,
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
+                        controls=[
+                            ft.Container(self.csv_info, expand=True),
+                            ft.Row(
+                                spacing=2,
+                                controls=[
+                                    ft.TextButton(
+                                        "Ver formato del CSV", icon=ft.Icons.HELP_OUTLINE,
+                                        on_click=lambda e: self._show_format_dialog(),
+                                    ),
+                                    ft.TextButton(
+                                        "Descargar plantilla", icon=ft.Icons.DOWNLOAD_OUTLINED,
+                                        on_click=self._on_download_template,
+                                    ),
+                                ],
+                            ),
+                        ],
+                    ),
                 ],
             ),
         )
@@ -227,9 +254,111 @@ class VulnManagementView:
                     ),
                 ],
             ),
-            actions=[ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
+            actions=[
+                ft.TextButton("Ver formato del CSV", on_click=lambda e: self._show_format_dialog(replace_current=True)),
+                ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog()),
+            ],
         )
         self.page.show_dialog(dialog)
+
+    # ------------------------------------------------------------ ayuda del formato
+
+    def _show_format_dialog(self, replace_current: bool = False) -> None:
+        """Explica el formato exigido por src/services/vuln_csv_loader.py (sale de COLUMN_SPECS).
+        `replace_current` cierra antes el diálogo abierto (cuando se llega desde "Archivo no válido")."""
+        if replace_current:
+            self.page.pop_dialog()
+
+        def heading(text: str) -> ft.Control:
+            return ft.Text(text, size=13, weight=ft.FontWeight.W_600, selectable=True)
+
+        def body(text: str) -> ft.Control:
+            return ft.Text(text, size=12, selectable=True)
+
+        column_rows = [
+            ft.Row(
+                spacing=8,
+                vertical_alignment=ft.CrossAxisAlignment.START,
+                controls=[
+                    ft.Container(
+                        content=ft.Text(f"{i}. {name}", size=12, weight=ft.FontWeight.W_600, selectable=True),
+                        width=120,
+                    ),
+                    ft.Column(
+                        spacing=1,
+                        expand=True,
+                        controls=[
+                            body(rule),
+                            ft.Text(f"Ejemplo: {example}", size=11, color=theme.MUTED_LIGHT, selectable=True),
+                        ],
+                    ),
+                ],
+            )
+            for i, (name, rule, example) in enumerate(COLUMN_SPECS, start=1)
+        ]
+        preview = ft.Container(
+            content=ft.Text(template_preview(), size=11, font_family="Consolas", selectable=True),
+            bgcolor=ft.Colors.with_opacity(0.06, theme.PRIMARY),
+            border_radius=8,
+            padding=8,
+        )
+        dialog = ft.AlertDialog(
+            title=ft.Text("Formato del archivo CSV", selectable=True),
+            content=ft.Container(
+                width=560,
+                content=ft.Column(
+                    spacing=8,
+                    tight=True,
+                    scroll=ft.ScrollMode.AUTO,
+                    height=480,
+                    controls=[
+                        heading("Tipo de archivo"),
+                        body("CSV en UTF-8, delimitado por comas (no punto y coma), con extensión .csv."),
+                        heading("Columnas (exactamente estas 5, en este orden, con esta fila de encabezado)"),
+                        *column_rows,
+                        heading("Reglas generales"),
+                        body("• Ninguna celda puede ir vacía; las filas totalmente en blanco se ignoran."),
+                        body("• Una fila por cada regla a asignar: un equipo con 3 reglas son 3 filas."),
+                        body("• Si cualquier fila no cumple, el archivo se rechaza completo y no se procesa nada."),
+                        body("• Equipos o reglas que no existan en la consola no bloquean: se avisa al cargar "
+                             "el archivo y esas filas se omiten."),
+                        heading("Ejemplo (así se ve el archivo abierto en el Bloc de notas)"),
+                        preview,
+                        heading("Cómo guardarlo desde Excel"),
+                        body("1. Deja en la primera fila los encabezados exactos de arriba."),
+                        body("2. Archivo → Guardar como → Tipo: \"CSV UTF-8 (delimitado por comas) (*.csv)\"."),
+                        body("3. No uses \"CSV (delimitado por comas)\" a secas: en Excel en español suele "
+                             "guardar con punto y coma y sin UTF-8, y el archivo será rechazado."),
+                        ft.Text(
+                            "Con 'Descargar plantilla' obtienes un archivo de ejemplo que ya cumple este formato.",
+                            size=12, color=theme.MUTED_LIGHT, selectable=True,
+                        ),
+                    ],
+                ),
+            ),
+            actions=[
+                ft.TextButton("Descargar plantilla", icon=ft.Icons.DOWNLOAD_OUTLINED, on_click=self._on_download_template),
+                ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog()),
+            ],
+        )
+        self.page.show_dialog(dialog)
+
+    async def _on_download_template(self, e) -> None:
+        path = await ft.FilePicker().save_file(
+            dialog_title="Guardar plantilla del CSV",
+            file_name="plantilla_asignar_ips.csv",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["csv"],
+        )
+        if not path:
+            return
+        if not path.lower().endswith(".csv"):
+            path += ".csv"
+        try:
+            write_template(path)
+            self.log_panel.log(f"Plantilla del CSV guardada en {path}.", "success")
+        except OSError as ex:
+            self.log_panel.log(f"No se pudo guardar la plantilla: {ex}", "error")
 
     # ------------------------------------------------------------ CSV
 

@@ -6,9 +6,28 @@ procesa ninguna fila) y se devuelven los problemas encontrados para mostrárselo
 """
 
 import csv
+import io
 from dataclasses import dataclass
 
 EXPECTED_HEADERS = ["Vulnerabilidad", "Hostname", "IP", "Filial", "Regla IPS"]
+
+# Documentación de cada columna para la ayuda de la interfaz: (columna, qué debe contener, ejemplo).
+# Mantener en el mismo orden que EXPECTED_HEADERS.
+COLUMN_SPECS = [
+    ("Vulnerabilidad", "Código de la vulnerabilidad. Se usa para avisar si la regla no menciona ese CVE.", "CVE-2024-49112"),
+    ("Hostname", "Nombre del equipo tal como aparece en la consola de Trend Micro (no distingue mayúsculas).",
+     "SRVEJEMPLO01.dominio.local"),
+    ("IP", "IP del equipo. Si tiene varias, van en la misma celda separadas por coma.", "10.0.0.10, 10.0.0.11"),
+    ("Filial", "Filial o grupo al que pertenece el equipo (informativo).", "Filial Ejemplo"),
+    ("Regla IPS", "Número identifier de la regla IPS (el que se ve en la consola), no su ID interno. Solo dígitos.",
+     "1012276"),
+]
+
+# Filas ficticias de la plantilla descargable (ver `write_template`).
+TEMPLATE_ROWS = [
+    ["CVE-2024-49112", "SRVEJEMPLO01.dominio.local", "10.0.0.10, 10.0.0.11", "Filial Ejemplo", "1012276"],
+    ["CVE-2024-49113", "SRVEJEMPLO01.dominio.local", "10.0.0.10, 10.0.0.11", "Filial Ejemplo", "1012240"],
+]
 # Errores de filas que se listan al usuario; con más, se resume el resto en una línea.
 MAX_ROW_ERRORS = 10
 
@@ -102,3 +121,20 @@ def write_vuln_csv(rows: list[VulnRow], path) -> None:
         writer.writerow(EXPECTED_HEADERS)
         for row in rows:
             writer.writerow([row.vulnerability, row.hostname, ", ".join(row.ips), row.filial, row.rule_identifier])
+
+
+def write_template(path) -> None:
+    """Plantilla con el encabezado exacto y filas de ejemplo ficticias (cumple `load_vuln_csv`)."""
+    with open(path, "w", encoding="utf-8-sig", newline="") as fh:
+        writer = csv.writer(fh, delimiter=",")
+        writer.writerow(EXPECTED_HEADERS)
+        writer.writerows(TEMPLATE_ROWS)
+
+
+def template_preview() -> str:
+    """El contenido de la plantilla como texto, tal como se ve al abrir el CSV en un editor."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, delimiter=",", lineterminator="\n")
+    writer.writerow(EXPECTED_HEADERS)
+    writer.writerows(TEMPLATE_ROWS)
+    return buffer.getvalue().rstrip("\n")

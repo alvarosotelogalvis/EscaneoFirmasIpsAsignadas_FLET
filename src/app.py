@@ -18,6 +18,7 @@ from src.services.report_builder import (
     timestamped_filename,
 )
 from src.services.trendmicro_api import OperationCancelled, TrendMicroApiError, TrendMicroClient
+from src.services.vuln_csv_loader import EXPECTED_HEADERS as VULN_CSV_HEADERS
 from src.ui.auth_config_dialog import open_auth_config_dialog
 from src.ui.clients_dialog import open_clients_dialog
 from src.ui.components import menu_item, role_chip, section_card, side_menu, stat_tile, step_badge
@@ -291,29 +292,89 @@ class AppController:
                 "los Excel generados.",
             ),
         ]
-        step_rows = [
-            ft.Row(
-                spacing=10,
-                vertical_alignment=ft.CrossAxisAlignment.START,
+        vuln_steps = [
+            (
+                "Selecciona el cliente",
+                "En el menú 'Análisis Vuln. Management', elige el cliente en su propio desplegable "
+                "(es independiente del cliente elegido en Gestor Firmas Ips).",
+            ),
+            (
+                "Carga el archivo CSV",
+                "Botón 'Seleccionar': archivo 'CSV UTF-8 (delimitado por comas)' con exactamente estas "
+                "columnas, en este orden: " + ", ".join(VULN_CSV_HEADERS) + ". 'Regla IPS' es el número "
+                "identifier de la regla (p. ej. 1012276). Usa 'Ver formato del CSV' para el detalle y "
+                "'Descargar plantilla' para partir de un archivo de ejemplo. Si el formato no cumple, el "
+                "archivo se rechaza completo y se indica qué corregir.",
+            ),
+            (
+                "Revisa la comprobación",
+                "Al cargar el archivo, la app comprueba que los equipos (por hostname) y las reglas existan "
+                "en la consola del cliente; si faltan las reglas en caché o hay reglas nuevas, las descarga "
+                "primero. Lo que no exista se muestra en un aviso y esas filas se omitirán.",
+            ),
+            (
+                "Asigna las reglas",
+                "Botón 'Asignar reglas IPS': confirma en el diálogo que el cliente es el correcto. Se omiten "
+                "las reglas que el equipo ya tiene y el resto se envía equipo por equipo, con reintentos "
+                "automáticos ante fallos de red. Puedes cancelar en cualquier momento.",
+            ),
+            (
+                "Verifica la asignación",
+                "Botón 'Verificar reglas asignadas en equipos': no cambia nada; revisa si cada equipo del "
+                "archivo ya tiene su regla. Para verificar más tarde, vuelve a cargar el mismo archivo.",
+            ),
+            (
+                "Consulta los resultados",
+                "'Abrir carpeta de resultados' (output/vuln_management): Excel con el estado de cada fila y, "
+                "si algo falló o quedó sin procesar, un CSV 'Pendientes_...' en el mismo formato para volver "
+                "a cargarlo. Si una asignación se corta, basta con procesar de nuevo el mismo archivo: lo ya "
+                "asignado se omite.",
+            ),
+        ]
+
+        def step_rows(items):
+            return [
+                ft.Row(
+                    spacing=10,
+                    vertical_alignment=ft.CrossAxisAlignment.START,
+                    controls=[
+                        step_badge(i, active=True),
+                        ft.Column(
+                            spacing=2,
+                            expand=True,
+                            controls=[
+                                ft.Text(title, size=13, weight=ft.FontWeight.W_600, selectable=True),
+                                ft.Text(description, size=12, color=theme.MUTED_LIGHT, selectable=True),
+                            ],
+                        ),
+                    ],
+                )
+                for i, (title, description) in enumerate(items, start=1)
+            ]
+
+        def module_heading(icon, text):
+            return ft.Row(
+                spacing=6,
                 controls=[
-                    step_badge(i, active=True),
-                    ft.Column(
-                        spacing=2,
-                        expand=True,
-                        controls=[
-                            ft.Text(title, size=13, weight=ft.FontWeight.W_600, selectable=True),
-                            ft.Text(description, size=12, color=theme.MUTED_LIGHT, selectable=True),
-                        ],
-                    ),
+                    ft.Icon(icon, size=18, color=theme.PRIMARY),
+                    ft.Text(text, size=15, weight=ft.FontWeight.W_700, selectable=True),
                 ],
             )
-            for i, (title, description) in enumerate(steps, start=1)
-        ]
+
         dialog = ft.AlertDialog(
             title=ft.Text("Uso de la app", selectable=True),
             content=ft.Container(
-                width=420,
-                content=ft.Column(spacing=14, tight=True, scroll=ft.ScrollMode.AUTO, height=460, controls=step_rows),
+                width=460,
+                content=ft.Column(
+                    spacing=14, tight=True, scroll=ft.ScrollMode.AUTO, height=500,
+                    controls=[
+                        module_heading(ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips"),
+                        *step_rows(steps),
+                        ft.Divider(),
+                        module_heading(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management"),
+                        *step_rows(vuln_steps),
+                    ],
+                ),
             ),
             actions=[ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog())],
         )

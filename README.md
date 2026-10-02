@@ -40,12 +40,15 @@ EscaneoFirmasIpsAsignadas_FLET/
     │   ├── report_builder.py    # Construcción de los Excel de salida
     │   ├── graph_mailer.py      # Envío del OTP por correo vía Microsoft Graph
     │   ├── otp_service.py       # Generación/verificación de códigos OTP (en memoria)
+    │   ├── vuln_csv_loader.py   # Formato y validación del CSV de Vuln. Management
+    │   ├── vuln_assigner.py     # Cruce CSV ↔ consola, asignación y verificación de reglas IPS
     │   └── monthly/             # Informe mensual: checklist, histórico de KPIs, plantillas, vistas
     ├── ui/
     │   ├── components.py        # Tarjetas, chips y widgets reutilizables
     │   ├── log_panel.py         # Panel de actividad con historial de eventos
     │   ├── clients_dialog.py    # Diálogo para alta/baja de clientes
     │   ├── monthly_report_view.py # Pantalla del módulo Informe mensual
+    │   ├── vuln_management_view.py # Pantalla del módulo Análisis Vuln. Management
     │   └── login_view.py        # Pantalla de login (correo + OTP)
     └── utils/
         └── paths.py             # Resolución de rutas (dev vs. .exe empaquetado)
@@ -100,6 +103,46 @@ plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador;
    anterior para que las vistas puedan compararse contra los meses previos.
 3. Ajusta el **periodo** (por defecto, el mes actual completo; los contadores y las vistas solo usan las filas de ese rango) y pulsa **Generar** en la vista
    que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
+
+### Análisis Vuln. Management
+
+Módulo del menú lateral para **asignar reglas IPS de forma masiva** a partir de un CSV
+(vulnerabilidad → equipo → regla) y **verificar** después si quedaron asignadas.
+
+1. Elige el **cliente** (desplegable propio del módulo).
+2. **Seleccionar** el CSV. Debe cumplir exactamente este formato, si no se rechaza completo y se
+   indica qué corregir (en la app: **Ver formato del CSV**; **Descargar plantilla** genera un
+   archivo de ejemplo válido):
+   - "CSV UTF-8 (delimitado por comas)" — en Excel: *Guardar como → CSV UTF-8 (delimitado por
+     comas) (\*.csv)*. El "CSV (delimitado por comas)" a secas suele salir con punto y coma.
+   - Fila de encabezado con estas 5 columnas, en este orden:
+
+     | Columna | Contenido | Ejemplo |
+     |---|---|---|
+     | `Vulnerabilidad` | Código de la vulnerabilidad | `CVE-2024-49112` |
+     | `Hostname` | Nombre del equipo en la consola (sin distinguir mayúsculas) | `SRVEJEMPLO01.dominio.local` |
+     | `IP` | IP del equipo; varias, separadas por coma en la misma celda | `10.0.0.10, 10.0.0.11` |
+     | `Filial` | Filial o grupo (informativo) | `Filial Ejemplo` |
+     | `Regla IPS` | **Identifier** de la regla (no su ID interno), solo dígitos | `1012276` |
+
+   - Ninguna celda vacía; una fila por cada regla a asignar.
+
+   ```
+   Vulnerabilidad,Hostname,IP,Filial,Regla IPS
+   CVE-2024-49112,SRVEJEMPLO01.dominio.local,"10.0.0.10, 10.0.0.11",Filial Ejemplo,1012276
+   ```
+3. Al cargarlo, la app **comprueba que existan** los equipos y las reglas en la consola (si no hay
+   reglas en caché, o el CSV trae reglas nuevas, las descarga antes) y avisa de lo que no exista;
+   esas filas se omiten.
+4. **Asignar reglas IPS**: pide confirmar el nombre del cliente y agrega las reglas que falten,
+   equipo por equipo en lotes, con reintentos automáticos. Se puede cancelar.
+5. **Verificar reglas asignadas en equipos**: no cambia nada; revisa si cada equipo del CSV ya
+   tiene su regla. Para verificar más tarde, se vuelve a cargar el mismo archivo.
+
+Resultados en `output/vuln_management/`: un Excel con el estado de cada fila y, si algo falló o
+quedó sin procesar, un `Pendientes_<cliente>_<fecha>.csv` en el mismo formato para volver a
+cargarlo. Si una asignación se corta, basta con procesar de nuevo el mismo archivo: lo ya
+asignado sale como "Ya asignada" y no se reenvía.
 
 ## Autenticación
 
