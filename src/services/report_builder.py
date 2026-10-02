@@ -143,6 +143,48 @@ def build_recommendations_report(rows: list, output_path, groups: dict | None = 
     return {"total_rows": len(rows)}
 
 
+VULN_RESULTS_HEADERS = [
+    "Línea CSV", "Vulnerabilidad", "Hostname", "IP", "Filial", "Regla IPS",
+    "ID regla", "Nombre regla", "ID equipo", "Estado", "Detalle",
+]
+
+
+def build_vuln_results_report(results: list, output_path, title: str, client_name: str, summary: list) -> None:
+    """Excel del módulo Análisis Vuln. Management (asignación o verificación): una hoja "Resumen"
+    con `summary` [(etiqueta, valor), ...] y una hoja "Detalle" con una fila por fila del CSV.
+    `results` son `vuln_assigner.RowResult`."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "Resumen"
+    ws.append([title])
+    ws.append(["Cliente", client_name])
+    ws.append(["Fecha", datetime.now().strftime("%Y-%m-%d %H:%M:%S")])
+    ws.append([])
+    for label, value in summary:
+        ws.append([label, value])
+
+    detail = wb.create_sheet("Detalle")
+    detail.append(VULN_RESULTS_HEADERS)
+    for result in results:
+        row = result.row
+        detail.append([
+            row.line,
+            row.vulnerability,
+            row.hostname,
+            ", ".join(row.ips),
+            row.filial,
+            row.rule_identifier,
+            result.rule_id if result.rule_id is not None else "",
+            result.rule_name,
+            result.computer_id if result.computer_id is not None else "",
+            result.status,
+            result.detail,
+        ])
+    detail.auto_filter.ref = detail.dimensions
+    detail.freeze_panes = "A2"
+    wb.save(output_path)
+
+
 def timestamped_filename(prefix: str, extension: str = "xlsx") -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H-%M-%S")
     return f"{prefix}_{timestamp}.{extension}"

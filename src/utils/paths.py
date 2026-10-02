@@ -61,6 +61,13 @@ def recommendations_cache_file(client_name: str) -> Path:
     return cache_dir() / f"recommendations_{safe_name}.json"
 
 
+def vuln_output_dir() -> Path:
+    """Resultados del módulo Análisis Vuln. Management (Excel de resultado y CSV de pendientes)."""
+    path = output_dir() / "vuln_management"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 # ---------------------------------------------------------------- Informe mensual
 
 def monthly_templates_dir() -> Path:

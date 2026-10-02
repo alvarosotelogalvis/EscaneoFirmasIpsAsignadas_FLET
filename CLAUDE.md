@@ -90,6 +90,35 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   `assets/informe_mensual/plantillas/`; generated views go to `output/informe_mensual/` and open
   in the default browser (some templates pull Chart.js from a CDN).
 
+**Análisis Vuln. Management (`src/ui/vuln_management_view.py`, `src/services/vuln_csv_loader.py`,
+`src/services/vuln_assigner.py`)**: third module of the side menu (badge "Nuevo"), with its own
+client selection. The user picks a client and a CSV (UTF-8, comma-delimited, exactly the columns
+`Vulnerabilidad, Hostname, IP, Filial, Regla IPS` in that order — anything else is rejected whole
+with a dialog, nothing gets processed). "Regla IPS" is the rule's public *identifier*, translated
+to the internal ID through `rules_<client>.json` (downloaded if missing, re-downloaded if the CSV
+has identifiers the cache doesn't know). Computers are always fetched fresh with
+`fetch_computers_ips` — paginated `POST /computers/search?expand=intrusionPrevention`, 1000 per
+page, each page retried on its own — and matched by `hostName`, case-insensitive. (The single
+`GET /computers` used by the signatures report returns every module and can take several minutes on
+large consoles like Bancolombia's; that report still uses it. All Trend Micro requests use
+`DEFAULT_TIMEOUT = (15, 300)`: 15s to connect, up to 5 min of server silence while reading — the old
+60s read timeout cut those long responses off client-side.) Right after a valid CSV is loaded, that same
+preparation runs once as an existence check: computers/rules not found in the console (and
+hostnames matching more than one computer) are listed in a dialog and a `Comprobacion_*.xlsx`,
+without blocking — those rows are just skipped. "Asignar" reuses that check's plan once if it's
+under 15 minutes old instead of downloading the computers again. Two actions:
+- **Verificar** — read-only; checks each row's rule ID against the computer's
+  `intrusionPrevention.ruleIDs`.
+- **Asignar** — after a confirmation dialog naming the client, `POST
+  /computers/{id}/intrusionprevention/assignments` (adds, never removes) per computer, in batches of
+  `ASSIGN_BATCH_SIZE` (no documented API limit; a 400/413 halves the batch). Retries: network/5xx
+  with backoff, 429 per Retry-After; 401/403 aborts the run, 3 consecutive computers without
+  connection abort the run, any other per-computer error is recorded and the run continues.
+No progress is persisted on purpose: re-running the same CSV is the resume mechanism (already
+assigned rules come back as "Ya asignada"). Results go only to `output/vuln_management/` (Excel
+detail + a `Pendientes_*.csv` in the same 5-column format with the rows worth retrying); the screen
+shows totals only, since files can be very large.
+
 **Auth (`src/auth_config.py`, `src/services/otp_service.py`, `src/services/graph_mailer.py`,
 `src/ui/login_view.py`)**: login gates the whole app, independent of client selection. A user
 enters a corporate email; if it matches `AuthConfig.allowed_domain` *and* is in

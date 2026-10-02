@@ -1,0 +1,632 @@
+"""Pantalla del módulo "Análisis Vuln. Management": se elige un cliente y el CSV (UTF-8, delimitado
+por comas; formato en src/services/vuln_csv_loader.py) y desde ahí se asignan las reglas IPS a los
+equipos o se verifica si ya las tienen (lógica en src/services/vuln_assigner.py).
+
+Comparte el panel de Actividad con el resto de la app y lleva su propio estado de ocupado, igual
+que el módulo de Informe mensual. La selección de cliente es propia del módulo (no la del Gestor de
+Firmas), pero ambas leen la misma lista de clientes (`ClientStore`).
+
+Pensado para archivos grandes: en pantalla solo se muestran totales y progreso; el detalle fila
+por fila va al Excel de resultado en output/vuln_management/.
+"""
+
+import asyncio
+import os
+import threading
+import time
+from pathlib import Path
+
+import flet as ft
+import requests
+
+from src import theme
+from src.config import Client, ClientStore
+from src.services import vuln_assigner as va
+from src.services.report_builder import build_vuln_results_report, timestamped_filename
+from src.services.trendmicro_api import (
+    OperationCancelled,
+    TrendMicroApiError,
+    TrendMicroAuthError,
+    TrendMicroClient,
+    TrendMicroConnectionError,
+)
+from src.services.vuln_csv_loader import EXPECTED_HEADERS, VulnCsvError, VulnRow, load_vuln_csv, write_vuln_csv
+from src.ui.components import section_card, stat_tile
+from src.ui.log_panel import LogPanel
+from src.utils.paths import vuln_output_dir
+
+# Cada cuántos equipos se escribe el avance de la asignación en Actividad (para no saturarla).
+LOG_EVERY_COMPUTERS = 50
+# Mínimo de segundos entre refrescos de pantalla durante la asignación.
+UI_REFRESH_SECONDS = 0.5
+# Cuántos equipos/reglas no encontrados se listan en el aviso; el resto va al Excel de comprobación.
+MAX_ITEMS_IN_DIALOG = 10
+# Durante cuánto tiempo "Asignar" reutiliza los equipos descargados al cargar el CSV en vez de volver
+# a descargarlos. Es seguro: si algo se asignó entretanto, volver a agregarlo no cambia nada.
+CHECKED_PLAN_MAX_AGE_SECONDS = 15 * 60
+
+
+def _safe_name(name: str) -> str:
+    return "".join(c if c.isalnum() else "_" for c in name)
+
+
+class VulnManagementView:
+    def __init__(self, page: ft.Page, log_panel: LogPanel, store: ClientStore):
+        self.page = page
+        self.log_panel = log_panel
+        self.store = store
+        self._busy = False
+        self._cancel_event = threading.Event()
+        self.selected_client_name: str | None = None
+        self.csv_path: str | None = None
+        # Solo se llena si el archivo pasó la validación completa; si no, queda vacío y no se puede seguir.
+        self.csv_rows: list[VulnRow] = []
+        # (api, plan, momento) de la comprobación hecha al cargar el CSV; "Asignar" lo reutiliza una vez.
+        self._checked_plan: tuple[TrendMicroClient, va.Plan, float] | None = None
+
+        self.client_dropdown = ft.Dropdown(
+            label="Cliente",
+            options=self._client_options(),
+            expand=True,
+            on_select=self._on_client_change,
+        )
+
+        self.csv_field = ft.TextField(
+            label="Archivo CSV UTF-8 (delimitado por comas)",
+            read_only=True,
+            expand=True,
+            dense=True,
+        )
+        self.btn_pick_csv = ft.OutlinedButton(
+            "Seleccionar", icon=ft.Icons.FOLDER_OPEN_OUTLINED, on_click=self._on_pick_csv, disabled=True,
+        )
+        self.csv_info = ft.Text("Selecciona primero un cliente.", size=12, color=theme.MUTED_LIGHT, selectable=True)
+
+        self.btn_assign = ft.FilledButton(
+            "Asignar reglas IPS", icon=ft.Icons.PLAYLIST_ADD_CHECK, disabled=True,
+            tooltip="Se habilita cuando el archivo cumple el formato esperado.",
+            on_click=lambda e: self.page.run_task(self._prepare_assignment_async),
+        )
+        self.btn_verify = ft.OutlinedButton(
+            "Verificar reglas asignadas en equipos", icon=ft.Icons.FACT_CHECK_OUTLINED, disabled=True,
+            tooltip="Revisa, sin cambiar nada, si los equipos del archivo ya tienen sus reglas.",
+            on_click=lambda e: self.page.run_task(self._verify_async),
+        )
+
+        self.progress = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
+        self.status_text = ft.Text("Selecciona un cliente para comenzar.", size=12, italic=True, selectable=True)
+        self.cancel_button = ft.TextButton(
+            "Cancelar", icon=ft.Icons.CANCEL_OUTLINED, icon_color=theme.ERROR, visible=False, on_click=self._on_cancel,
+        )
+        self._stats_row = ft.Row(spacing=7, wrap=True)
+        self._set_stats([])
+
+    # ------------------------------------------------------------------ UI
+
+    def build(self) -> ft.Control:
+        client_card = section_card(
+            self.page,
+            title="Cliente",
+            icon=ft.Icons.BUSINESS_OUTLINED,
+            subtitle="Selecciona el cliente sobre el que quieres trabajar.",
+            content=self.client_dropdown,
+        )
+        csv_card = section_card(
+            self.page,
+            title="Archivo de vulnerabilidades",
+            icon=ft.Icons.UPLOAD_FILE_OUTLINED,
+            subtitle="CSV UTF-8 (delimitado por comas) con las columnas: " + ", ".join(EXPECTED_HEADERS) + ".",
+            content=ft.Column(
+                spacing=7,
+                controls=[
+                    ft.Row(spacing=5, controls=[self.csv_field, self.btn_pick_csv]),
+                    self.csv_info,
+                ],
+            ),
+        )
+        actions_card = section_card(
+            self.page,
+            title="Reglas IPS",
+            icon=ft.Icons.SHIELD_OUTLINED,
+            subtitle="Asigna las reglas del archivo a sus equipos, o verifica si ya quedaron asignadas. "
+                     "El detalle de cada fila queda en el Excel de resultado.",
+            content=ft.Column(
+                spacing=7,
+                controls=[
+                    ft.Row(spacing=7, wrap=True, controls=[self.btn_assign, self.btn_verify]),
+                    self._stats_row,
+                    ft.Row(spacing=5, controls=[self.progress, self.status_text, self.cancel_button]),
+                    ft.Row(
+                        alignment=ft.MainAxisAlignment.END,
+                        controls=[
+                            ft.TextButton(
+                                "Abrir carpeta de resultados", icon=ft.Icons.FOLDER_OPEN_OUTLINED,
+                                on_click=lambda e: os.startfile(vuln_output_dir()),
+                            ),
+                        ],
+                    ),
+                ],
+            ),
+        )
+        return ft.Column(spacing=9, controls=[client_card, csv_card, actions_card])
+
+    def on_show(self) -> None:
+        """Se llama cada vez que el usuario entra al módulo: refresca la lista de clientes por si se
+        editó desde 'Gestionar clientes'."""
+        self.refresh_clients()
+
+    def refresh_clients(self) -> None:
+        self.client_dropdown.options = self._client_options()
+        if self.selected_client_name not in self.store.names():
+            self.selected_client_name = None
+            self.client_dropdown.value = None
+            self._clear_csv()
+        self._update_controls()
+        self.page.update()
+
+    def _client_options(self) -> list[ft.dropdown.Option]:
+        return [ft.dropdown.Option(key=name, text=name) for name in self.store.names()]
+
+    def _update_controls(self) -> None:
+        ready = not self._busy and bool(self.selected_client_name) and bool(self.csv_rows)
+        self.btn_pick_csv.disabled = self._busy or not self.selected_client_name
+        self.btn_assign.disabled = not ready
+        self.btn_verify.disabled = not ready
+        self.client_dropdown.disabled = self._busy
+        self.progress.visible = self._busy
+        self.cancel_button.visible = self._busy
+
+    def _set_busy(self, busy: bool, status: str = "") -> None:
+        self._busy = busy
+        if busy:
+            self._cancel_event.clear()
+            self.cancel_button.disabled = False
+        if status:
+            self.status_text.value = status
+        self._update_controls()
+        self.page.update()
+
+    def _set_stats(self, tiles: list[tuple[str, int, str, str]]) -> None:
+        def fmt(value: int) -> str:
+            return f"{value:,}".replace(",", ".")
+
+        self._stats_row.controls = [stat_tile(label, fmt(value), icon, color) for label, value, icon, color in tiles]
+        self._stats_row.visible = bool(tiles)
+
+    def _clear_csv(self) -> None:
+        self.csv_path = None
+        self.csv_rows = []
+        self._checked_plan = None
+        self.csv_field.value = ""
+        self.csv_info.value = "Selecciona el archivo CSV." if self.selected_client_name else "Selecciona primero un cliente."
+        self._set_stats([])
+
+    def _notify(self, title: str, message: str) -> None:
+        dialog = ft.AlertDialog(
+            title=ft.Text(title, selectable=True),
+            content=ft.Text(message, selectable=True),
+            actions=[ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dialog)
+
+    def _show_invalid_file_dialog(self, file_name: str, error: VulnCsvError) -> None:
+        details = [ft.Text(p, size=12, selectable=True) for p in error.problems]
+        dialog = ft.AlertDialog(
+            title=ft.Text("Archivo no válido", selectable=True),
+            content=ft.Column(
+                spacing=6,
+                tight=True,
+                scroll=ft.ScrollMode.AUTO,
+                controls=[
+                    ft.Text(f"{file_name}: {error.summary}", size=13, weight=ft.FontWeight.W_600, selectable=True),
+                    *details,
+                    ft.Text(
+                        "Corrige el archivo y vuelve a seleccionarlo. Debe ser 'CSV UTF-8 (delimitado por comas)' "
+                        "con las columnas: " + ", ".join(EXPECTED_HEADERS) + ".",
+                        size=12, color=theme.MUTED_LIGHT, selectable=True,
+                    ),
+                ],
+            ),
+            actions=[ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dialog)
+
+    # ------------------------------------------------------------ CSV
+
+    def _on_client_change(self, e) -> None:
+        self.selected_client_name = self.client_dropdown.value
+        self._clear_csv()
+        self.status_text.value = "Selecciona el archivo CSV de vulnerabilidades."
+        self.log_panel.log(f"Vuln. Management · cliente seleccionado: {self.selected_client_name}", "info")
+        self._update_controls()
+        self.page.update()
+
+    async def _on_pick_csv(self, e) -> None:
+        files = await ft.FilePicker().pick_files(
+            dialog_title="Selecciona el CSV de vulnerabilidades",
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["csv"],
+        )
+        if not files or not files[0].path:
+            return
+        path = files[0].path
+        file_name = Path(path).name
+
+        self._clear_csv()
+        self._set_busy(True, "Validando archivo...")
+        try:
+            rows = await asyncio.to_thread(load_vuln_csv, path)
+            self.csv_path, self.csv_rows = path, rows
+            self.csv_field.value = path
+            hosts = len({row.hostname.casefold() for row in rows})
+            self.csv_info.value = f"{len(rows)} fila(s) · {hosts} equipo(s). Formato correcto."
+            self.status_text.value = "Archivo válido. Puedes asignar o verificar las reglas."
+            self.log_panel.log(
+                f"CSV válido para {self.selected_client_name}: {file_name} ({len(rows)} filas, {hosts} equipos).",
+                "success",
+            )
+        except VulnCsvError as ex:
+            self.csv_field.value = path
+            self.csv_info.value = "El archivo no cumple el formato esperado. Corrígelo y vuelve a seleccionarlo."
+            self.status_text.value = "Archivo no válido."
+            self.log_panel.log(f"CSV rechazado ({file_name}): {ex.summary}", "error")
+            for problem in ex.problems:
+                self.log_panel.log(f"  {problem}", "error")
+            self._show_invalid_file_dialog(file_name, ex)
+        except OSError as ex:
+            self.status_text.value = "No se pudo leer el archivo."
+            self.log_panel.log(f"No se pudo leer el CSV ({file_name}): {ex}", "error")
+        finally:
+            self._set_busy(False)
+        if self.csv_rows:
+            await self._check_existence_async()
+
+    async def _check_existence_async(self) -> None:
+        """Al cargar el CSV, comprueba contra la consola que existan sus equipos y reglas y avisa de
+        lo que falte. No bloquea: las filas válidas se pueden procesar y las demás se omiten."""
+        client = self.store.get(self.selected_client_name or "")
+        if not client:
+            return
+        self._set_busy(True, "Comprobando que los equipos y las reglas del archivo existan en la consola...")
+        try:
+            api, plan = await self._prepare(client)
+        except Exception as ex:  # noqa: BLE001
+            self._handle_error(ex, "Comprobación de equipos y reglas")
+            self.csv_info.value += " No se pudo comprobar que existan los equipos y reglas; se intentará de nuevo al asignar o verificar."
+            self.page.update()
+            return
+        self._checked_plan = (api, plan, time.monotonic())
+
+        counts = va.count_by_status(plan.results)
+        total_hosts = len({row.hostname.casefold() for row in self.csv_rows})
+        total_rules = len({row.rule_identifier for row in self.csv_rows})
+        missing_hosts = len(plan.missing_hostnames) + len(plan.duplicated_hostnames)
+        self._set_stats([
+            ("Equipos encontrados", total_hosts - missing_hosts, ft.Icons.COMPUTER_OUTLINED, theme.PRIMARY),
+            ("Equipos no encontrados", missing_hosts, ft.Icons.DEVICE_UNKNOWN_OUTLINED,
+             theme.ERROR if missing_hosts else theme.SUCCESS),
+            ("Reglas no encontradas", len(plan.missing_rules), ft.Icons.RULE,
+             theme.ERROR if plan.missing_rules else theme.SUCCESS),
+            ("Reglas por asignar", plan.pending_rules_count, ft.Icons.PLAYLIST_ADD, theme.ACCENT),
+        ])
+
+        if not plan.has_missing:
+            self.log_panel.log(
+                f"Comprobación: los {total_hosts} equipos y las {total_rules} reglas del archivo existen en {client.name}. "
+                f"{plan.pending_rules_count} regla(s) por asignar, {counts.get(va.ALREADY_ASSIGNED, 0)} ya asignada(s).",
+                "success",
+            )
+            self._set_busy(False, "Todos los equipos y reglas existen. Puedes asignar o verificar.")
+            return
+
+        self.log_panel.log(
+            f"Comprobación: {len(plan.missing_hostnames)} equipo(s) no existen, {len(plan.duplicated_hostnames)} "
+            f"hostname(s) repetidos y {len(plan.missing_rules)} regla(s) no existen en {client.name}.",
+            "warning",
+        )
+        problem_rows = [r for r in plan.results if r.status in (va.COMPUTER_NOT_FOUND, va.DUPLICATE_HOSTNAME, va.RULE_NOT_FOUND)]
+        excel_name = ""
+        try:
+            excel_path = vuln_output_dir() / timestamped_filename(f"Comprobacion_{_safe_name(client.name)}")
+            await asyncio.to_thread(
+                build_vuln_results_report, problem_rows, excel_path, "Equipos y reglas no encontrados", client.name,
+                [("Filas del archivo", len(plan.results)), ("Filas con problemas", len(problem_rows)),
+                 ("Equipos no encontrados", len(plan.missing_hostnames)),
+                 ("Hostnames repetidos en la consola", len(plan.duplicated_hostnames)),
+                 ("Reglas no encontradas", len(plan.missing_rules))],
+            )
+            excel_name = excel_path.name
+            self.log_panel.log(f"Detalle de lo no encontrado en {excel_name}.", "warning")
+        except Exception as ex:  # noqa: BLE001
+            self.log_panel.log(f"No se pudo guardar el detalle de lo no encontrado: {ex}", "error")
+        self._set_busy(False, "Hay equipos o reglas que no existen. Revisa el aviso.")
+        self._show_missing_dialog(client, plan, problem_rows, excel_name)
+
+    def _show_missing_dialog(self, client: Client, plan: va.Plan, problem_rows: list, excel_name: str) -> None:
+        def section(title: str, items: list[str]) -> list[ft.Control]:
+            if not items:
+                return []
+            shown = items[:MAX_ITEMS_IN_DIALOG]
+            controls = [ft.Text(f"{title} ({len(items)}):", size=13, weight=ft.FontWeight.W_600, selectable=True)]
+            controls += [ft.Text(f"• {item}", size=12, selectable=True) for item in shown]
+            if len(items) > len(shown):
+                controls.append(ft.Text(f"... y {len(items) - len(shown)} más.", size=12, italic=True, selectable=True))
+            return controls
+
+        valid = len(plan.results) - len(problem_rows)
+        dialog = ft.AlertDialog(
+            title=ft.Text("Equipos o reglas no encontrados", selectable=True),
+            content=ft.Column(
+                spacing=4,
+                tight=True,
+                scroll=ft.ScrollMode.AUTO,
+                controls=[
+                    ft.Text(f"Se comparó el archivo con la consola de {client.name}.", size=13, selectable=True),
+                    *section("Equipos que no existen", plan.missing_hostnames),
+                    *section("Hostnames que corresponden a más de un equipo", plan.duplicated_hostnames),
+                    *section("Reglas IPS que no existen", plan.missing_rules),
+                    ft.Text(
+                        f"{len(problem_rows)} fila(s) se omitirán al asignar; las otras {valid} se pueden procesar."
+                        + (f" Detalle completo en output/vuln_management/{excel_name}." if excel_name else ""),
+                        size=12, color=theme.MUTED_LIGHT, selectable=True,
+                    ),
+                ],
+            ),
+            actions=[ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
+        )
+        self.page.show_dialog(dialog)
+
+    # ------------------------------------------------------------ preparación común
+
+    def _on_cancel(self, e) -> None:
+        self._cancel_event.set()
+        self.cancel_button.disabled = True
+        self.status_text.value = "Cancelando..."
+        self.page.update()
+        self.log_panel.log("Vuln. Management · cancelación solicitada por el usuario.", "warning")
+
+    def _status_from_thread(self, message: str, level: str = "info") -> None:
+        self.status_text.value = message
+        self.log_panel.log(message, level)
+        self.page.update()
+
+    async def _prepare(self, client: Client) -> tuple[TrendMicroClient, va.Plan]:
+        """Catálogo de reglas (caché o descarga) + equipos actuales del cliente + cruce con el CSV."""
+        api = TrendMicroClient(client.api_key, client.region)
+        identifiers = {row.rule_identifier for row in self.csv_rows}
+
+        def rules_progress(count: int) -> None:
+            self.status_text.value = f"Descargando reglas IPS, espera por favor... ({count} descargadas)"
+            self.page.update()
+
+        rules = await asyncio.to_thread(
+            va.load_or_download_rules, api, client.name, identifiers,
+            lambda msg: self._status_from_thread(msg, "warning"), rules_progress, self._cancel_event.is_set,
+        )
+        if self._cancel_event.is_set():
+            raise OperationCancelled()
+        self._status_from_thread(f"Descargando los equipos de {client.name} desde Trend Micro, espera por favor...")
+
+        def computers_progress(count: int) -> None:
+            self.status_text.value = f"Descargando los equipos de {client.name}, espera por favor... ({count} descargados)"
+            self.page.update()
+
+        computers = await asyncio.to_thread(api.fetch_computers_ips, computers_progress, self._cancel_event.is_set)
+        self.log_panel.log(f"Se obtuvieron {len(computers)} equipos de {client.name}.", "info")
+        return api, va.resolve(self.csv_rows, rules, computers)
+
+    def _handle_error(self, ex: Exception, action: str) -> None:
+        if isinstance(ex, OperationCancelled):
+            self.log_panel.log(f"{action} cancelada por el usuario.", "warning")
+            self._set_busy(False, f"{action} cancelada.")
+        elif isinstance(ex, TrendMicroAuthError):
+            self.log_panel.log(f"La API key del cliente no es válida o no tiene permisos: {ex}", "error")
+            self._set_busy(False, "Error de autenticación con Trend Micro.")
+        elif isinstance(ex, (requests.RequestException, TrendMicroConnectionError)):
+            self.log_panel.log(f"No hay conexión con Trend Micro: {ex}", "error")
+            self._set_busy(False, "Sin conexión con Trend Micro. Revisa la red e inténtalo de nuevo.")
+        elif isinstance(ex, TrendMicroApiError):
+            self.log_panel.log(f"Error al consultar la API: {ex}", "error")
+            self._set_busy(False, f"Ocurrió un error en {action.lower()}.")
+        else:
+            self.log_panel.log(f"Error inesperado en {action.lower()}: {ex}", "error")
+            self._set_busy(False, "Ocurrió un error inesperado.")
+
+    def _write_outputs(self, prefix: str, client: Client, results: list[va.RowResult], title: str, summary) -> None:
+        """Excel con el detalle y, si hay filas que vale la pena reintentar, un CSV con solo esas."""
+        name = f"{prefix}_{_safe_name(client.name)}"
+        excel_path = vuln_output_dir() / timestamped_filename(name)
+        build_vuln_results_report(results, excel_path, title, client.name, summary)
+        self.log_panel.log(f"Resultado guardado en {excel_path.name}.", "success")
+
+        retry_rows = [r.row for r in results if r.status in va.RETRYABLE_STATUSES]
+        if retry_rows:
+            csv_path = vuln_output_dir() / timestamped_filename(f"Pendientes_{_safe_name(client.name)}", "csv")
+            write_vuln_csv(retry_rows, csv_path)
+            self.log_panel.log(
+                f"{len(retry_rows)} fila(s) por reintentar guardadas en {csv_path.name} "
+                "(cárgalo en este módulo para volver a asignarlas).",
+                "warning",
+            )
+
+    # ------------------------------------------------------------ verificar
+
+    async def _verify_async(self) -> None:
+        client = self.store.get(self.selected_client_name or "")
+        if not client or not self.csv_rows:
+            return
+        self._set_stats([])
+        self._set_busy(True, "Preparando verificación...")
+        self.log_panel.log(f"Verificando reglas asignadas en {client.name} ({len(self.csv_rows)} filas)...", "info")
+        try:
+            _, plan = await self._prepare(client)
+            va.mark_for_verification(plan)
+            counts = va.count_by_status(plan.results)
+            not_found = counts.get(va.COMPUTER_NOT_FOUND, 0) + counts.get(va.DUPLICATE_HOSTNAME, 0)
+            self._set_stats([
+                ("Asignadas", counts.get(va.ASSIGNED, 0), ft.Icons.CHECK_CIRCLE_OUTLINE, theme.SUCCESS),
+                ("No asignadas", counts.get(va.NOT_ASSIGNED, 0), ft.Icons.REMOVE_CIRCLE_OUTLINE, theme.WARNING),
+                ("Equipos no encontrados", not_found, ft.Icons.DEVICE_UNKNOWN_OUTLINED, theme.ERROR),
+                ("Reglas no encontradas", counts.get(va.RULE_NOT_FOUND, 0), ft.Icons.RULE, theme.ERROR),
+            ])
+            summary = [("Filas del archivo", len(plan.results))] + sorted(counts.items())
+            await asyncio.to_thread(
+                self._write_outputs, "Verificacion", client, plan.results, "Verificación de reglas IPS asignadas", summary,
+            )
+            self.log_panel.log(
+                f"Verificación terminada: {counts.get(va.ASSIGNED, 0)} asignadas, "
+                f"{counts.get(va.NOT_ASSIGNED, 0)} no asignadas, {not_found} equipos no encontrados, "
+                f"{counts.get(va.RULE_NOT_FOUND, 0)} reglas no encontradas.",
+                "success",
+            )
+            self._set_busy(False, "Verificación terminada.")
+        except Exception as ex:  # noqa: BLE001
+            self._handle_error(ex, "Verificación")
+
+    # ------------------------------------------------------------ asignar
+
+    async def _prepare_assignment_async(self) -> None:
+        client = self.store.get(self.selected_client_name or "")
+        if not client or not self.csv_rows:
+            return
+        self._set_stats([])
+        self._set_busy(True, "Preparando asignación...")
+        self.log_panel.log(f"Preparando asignación de reglas IPS en {client.name} ({len(self.csv_rows)} filas)...", "info")
+        checked, self._checked_plan = self._checked_plan, None  # el plan se modifica al asignar: se usa una sola vez
+        try:
+            if checked and time.monotonic() - checked[2] <= CHECKED_PLAN_MAX_AGE_SECONDS:
+                api, plan = checked[0], checked[1]
+                self.log_panel.log("Se usan los equipos comprobados al cargar el archivo.", "info")
+            else:
+                api, plan = await self._prepare(client)
+        except Exception as ex:  # noqa: BLE001
+            self._handle_error(ex, "Asignación")
+            return
+
+        counts = va.count_by_status(plan.results)
+        if not plan.pending:
+            self.log_panel.log("No hay reglas por asignar: todas ya estaban asignadas o tienen errores.", "warning")
+            await asyncio.to_thread(self._write_assignment_outputs, client, plan, va.AssignOutcome())
+            self._set_busy(False, "No hay reglas por asignar.")
+            return
+
+        self._set_busy(False, "Esperando confirmación...")
+        self._confirm_assignment(api, client, plan, counts)
+
+    def _confirm_assignment(self, api: TrendMicroClient, client: Client, plan: va.Plan, counts: dict) -> None:
+        already = counts.get(va.ALREADY_ASSIGNED, 0)
+        blocked = len(plan.results) - counts.get(va.PENDING, 0) - already
+
+        def accept(e):
+            self.page.pop_dialog()
+            self.page.run_task(self._execute_assignment_async, api, client, plan)
+
+        def reject(e):
+            self.page.pop_dialog()
+            self.log_panel.log(f"Asignación en {client.name} cancelada antes de empezar; no se cambió nada.", "warning")
+            self.status_text.value = "Asignación cancelada; no se cambió nada."
+            self.page.update()
+
+        lines = [f"Se asignarán {plan.pending_rules_count} regla(s) en {len(plan.pending)} equipo(s)."]
+        if already:
+            lines.append(f"{already} fila(s) ya estaban asignadas y se omiten.")
+        if blocked:
+            lines.append(f"{blocked} fila(s) no se pueden asignar (equipo o regla no encontrados); quedan en el Excel.")
+        dialog = ft.AlertDialog(
+            modal=True,
+            title=ft.Text("Confirmar asignación", selectable=True),
+            content=ft.Column(
+                spacing=8,
+                tight=True,
+                controls=[
+                    ft.Text("¿Aceptas la asignación de las reglas IPS al cliente?", size=14, selectable=True),
+                    ft.Container(
+                        content=ft.Text(client.name, size=20, weight=ft.FontWeight.W_700, color=theme.PRIMARY, selectable=True),
+                        bgcolor=ft.Colors.with_opacity(0.08, theme.PRIMARY),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=12, vertical=8),
+                    ),
+                    *[ft.Text(line, size=12, selectable=True) for line in lines],
+                    ft.Text(
+                        "Este cambio se aplica directamente en la consola de Trend Micro del cliente.",
+                        size=12, color=theme.WARNING, selectable=True,
+                    ),
+                ],
+            ),
+            actions=[
+                ft.TextButton("Cancelar", on_click=reject),
+                ft.FilledButton("Aceptar", icon=ft.Icons.CHECK, on_click=accept),
+            ],
+        )
+        self.page.show_dialog(dialog)
+
+    async def _execute_assignment_async(self, api: TrendMicroClient, client: Client, plan: va.Plan) -> None:
+        total = len(plan.pending)
+        self._set_busy(True, f"Asignando reglas: 0/{total} equipos...")
+        self.log_panel.log(
+            f"Asignando {plan.pending_rules_count} regla(s) en {total} equipo(s) de {client.name}...", "info"
+        )
+        last_refresh = 0.0
+
+        def progress_cb(done: int, total_: int, assigned: int, errors: int) -> None:
+            nonlocal last_refresh
+            self.status_text.value = f"Asignando reglas: {done}/{total_} equipos (asignadas {assigned}, errores {errors})"
+            if done % LOG_EVERY_COMPUTERS == 0 or done == total_:
+                self.log_panel.log(
+                    f"Avance: {done}/{total_} equipos, {assigned} reglas asignadas, {errors} con error.", "info"
+                )
+            now = time.monotonic()
+            if now - last_refresh >= UI_REFRESH_SECONDS or done == total_:
+                last_refresh = now
+                self.page.update()
+
+        try:
+            outcome = await asyncio.to_thread(va.assign, api, plan, progress_cb, self._cancel_event.is_set)
+        except Exception as ex:  # noqa: BLE001
+            # assign() ya maneja red, auth y cancelación; esto es algo inesperado. Lo no enviado queda "No procesada".
+            for result in plan.results:
+                if result.status == va.PENDING:
+                    result.status = va.NOT_PROCESSED
+            outcome = va.AssignOutcome(aborted_reason=f"Error inesperado: {ex}")
+
+        try:
+            await asyncio.to_thread(self._write_assignment_outputs, client, plan, outcome)
+        except Exception as ex:  # noqa: BLE001
+            self.log_panel.log(f"No se pudo guardar el Excel de resultado: {ex}", "error")
+
+        if outcome.aborted_reason:
+            self.log_panel.log(f"Asignación detenida: {outcome.aborted_reason}", "error")
+            self._set_busy(False, "Asignación detenida. Revisa Actividad y el Excel de resultado.")
+            self._notify(
+                "Asignación detenida",
+                f"{outcome.aborted_reason}\n\nLo que alcanzó a asignarse quedó aplicado. Para continuar, vuelve a "
+                "procesar el mismo archivo (o el CSV de pendientes): lo ya asignado se omite automáticamente.",
+            )
+        elif outcome.cancelled:
+            self.log_panel.log(
+                f"Asignación cancelada tras {outcome.processed_computers}/{total} equipos.", "warning"
+            )
+            self._set_busy(False, "Asignación cancelada. Lo ya enviado quedó asignado.")
+        else:
+            self.log_panel.log(f"Asignación terminada en {client.name}.", "success")
+            self._set_busy(False, "Asignación terminada.")
+
+    def _write_assignment_outputs(self, client: Client, plan: va.Plan, outcome: va.AssignOutcome) -> None:
+        counts = va.count_by_status(plan.results)
+        not_found = counts.get(va.COMPUTER_NOT_FOUND, 0) + counts.get(va.DUPLICATE_HOSTNAME, 0)
+        self._set_stats([
+            ("Asignadas", counts.get(va.ASSIGNED, 0), ft.Icons.CHECK_CIRCLE_OUTLINE, theme.SUCCESS),
+            ("Ya asignadas", counts.get(va.ALREADY_ASSIGNED, 0), ft.Icons.DONE_ALL, theme.PRIMARY),
+            ("Con error / sin procesar", counts.get(va.ERROR, 0) + counts.get(va.NOT_PROCESSED, 0),
+             ft.Icons.ERROR_OUTLINE, theme.ERROR),
+            ("No encontradas", not_found + counts.get(va.RULE_NOT_FOUND, 0), ft.Icons.SEARCH_OFF, theme.WARNING),
+        ])
+        summary = [
+            ("Filas del archivo", len(plan.results)),
+            ("Equipos con reglas por asignar", len(plan.pending)),
+            ("Equipos procesados", outcome.processed_computers),
+            ("Cancelada por el usuario", "Sí" if outcome.cancelled else "No"),
+            ("Detenida por", outcome.aborted_reason or "—"),
+            ("", ""),
+        ] + sorted(counts.items())
+        self._write_outputs("Asignacion", client, plan.results, "Asignación de reglas IPS", summary)

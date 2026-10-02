@@ -15,8 +15,9 @@ _LEVEL_STYLE = {
 
 
 class LogPanel:
-    def __init__(self, height: int = 220):
-        self.list_view = ft.ListView(spacing=2, auto_scroll=True, height=height)
+    def __init__(self):
+        # Ocupa todo el alto que le dé su contenedor (la tarjeta de Actividad fija su alto en app.py).
+        self.list_view = ft.ListView(spacing=2, auto_scroll=True, expand=True)
         self.mounted = False
 
     @property

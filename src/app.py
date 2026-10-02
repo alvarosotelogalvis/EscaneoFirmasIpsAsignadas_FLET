@@ -24,6 +24,7 @@ from src.ui.components import menu_item, role_chip, section_card, side_menu, sta
 from src.ui.log_panel import LogPanel
 from src.ui.login_view import LoginView
 from src.ui.monthly_report_view import MonthlyReportView
+from src.ui.vuln_management_view import VulnManagementView
 from src.utils.paths import (
     assets_dir,
     groups_cache_file,
@@ -35,6 +36,8 @@ from src.utils.paths import (
 APP_VERSION = "2.0.0"
 APP_OWNER = "Interlan SAS"
 APP_CONTACT = "desarrollo1@interlan.com.co"
+# Alto del panel de Actividad respecto al alto de la ventana.
+ACTIVITY_HEIGHT_RATIO = 0.8
 
 
 class AppController:
@@ -56,6 +59,7 @@ class AppController:
         self._help_expanded = False
         self._active_module = "firmas"
         self.monthly_view: MonthlyReportView | None = None
+        self.vuln_view: VulnManagementView | None = None
 
         self.log_panel = LogPanel()
 
@@ -177,7 +181,10 @@ class AppController:
                 ft.Icons.SHIELD_OUTLINED, "Gestor Firmas Ips", active=self._active_module == "firmas",
                 on_click=lambda e: self._select_module("firmas"),
             ),
-            menu_item(ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", enabled=False, badge="Pronto"),
+            menu_item(
+                ft.Icons.BUG_REPORT_OUTLINED, "Análisis Vuln. Management", active=self._active_module == "vuln", badge="Nuevo",
+                on_click=lambda e: self._select_module("vuln"),
+            ),
             menu_item(
                 ft.Icons.CALENDAR_MONTH_OUTLINED, "Informe mensual", active=self._active_module == "informe",
                 on_click=lambda e: self._select_module("informe"),
@@ -201,6 +208,12 @@ class AppController:
             self._module_container.content = self._monthly_panel
             # Actividad (expand=11) queda al 80% de su ancho en Firmas: 11/25 = 44% vs 11/20 = 55%.
             self._module_container.expand = 14
+        elif module == "vuln":
+            if self.vuln_view is None:
+                self.vuln_view = VulnManagementView(self.page, self.log_panel, self.store)
+                self._vuln_panel = self.vuln_view.build()
+            self._module_container.content = self._vuln_panel
+            self._module_container.expand = 14
         else:
             self._module_container.content = self._firmas_panel
             self._module_container.expand = 9
@@ -208,6 +221,8 @@ class AppController:
         self.page.update()
         if module == "informe":
             self.monthly_view.on_show()
+        elif module == "vuln":
+            self.vuln_view.on_show()
 
     def _toggle_config_menu(self, e):
         self._config_expanded = not self._config_expanded
@@ -401,8 +416,14 @@ class AppController:
                 bgcolor=theme.SURFACE_LIGHT,
                 border_radius=10,
                 padding=5,
+                expand=True,
             ),
         )
+        # La tarjeta de Actividad (compartida por todos los módulos) mide el 80% del alto de la
+        # ventana y se recalcula al redimensionarla.
+        activity_card.height = self._activity_height()
+        self._activity_card = activity_card
+        self.page.on_resize = self._on_page_resize
 
         footer = ft.Container(
             padding=ft.Padding.symmetric(horizontal=14, vertical=5),
@@ -460,6 +481,14 @@ class AppController:
         return ft.Column(expand=True, spacing=0, controls=[header, body, footer])
 
     # ------------------------------------------------------------ helpers
+
+    def _activity_height(self, page_height: float | None = None) -> int:
+        height = page_height or self.page.height or self.page.window.height or 640
+        return max(200, int(height * ACTIVITY_HEIGHT_RATIO))
+
+    def _on_page_resize(self, e: ft.PageResizeEvent):
+        self._activity_card.height = self._activity_height(e.height)
+        self._activity_card.update()
 
     def _current_client(self):
         if not self.selected_client_name:
@@ -543,6 +572,8 @@ class AppController:
     def _open_clients(self, e):
         def on_change():
             self.client_dropdown.options = [ft.dropdown.Option(name) for name in self.store.names()]
+            if self.vuln_view is not None:
+                self.vuln_view.refresh_clients()
             self.page.update()
 
         open_clients_dialog(self.page, self.store, on_change)
@@ -826,6 +857,7 @@ def main(page: ft.Page) -> None:
     auth_config = AuthConfig.load()
 
     def show_login():
+        page.on_resize = None  # el controlador anterior (si hubo sesión) ya no está en pantalla
         page.controls.clear()
         login_view = LoginView(page, auth_config)
         page.add(login_view.build(on_success=show_app))
