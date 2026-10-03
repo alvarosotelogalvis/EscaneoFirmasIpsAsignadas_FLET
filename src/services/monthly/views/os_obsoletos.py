@@ -7,6 +7,9 @@ OS_obsoletos2.html (Chart.js desde CDN: necesita internet para verse).
 
 Diferencia con el original: se usa solo la foto más reciente de dbComputer dentro del periodo
 (`Table.latest_snapshot`).
+
+Revisable (ver review.py): antes de generar se puede corregir el nombre o la cantidad de cada SO,
+o quitar filas.
 """
 
 import json
@@ -15,6 +18,7 @@ from datetime import date
 
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
+from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 
 SHEET = "dbComputer"
@@ -133,22 +137,43 @@ def _dynamic_script(results: list[tuple[str, int]]) -> str:
 """
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
     results = compute_metrics(checklist, start, end)
+    table = ReviewTable(
+        key="so",
+        title="Sistemas operativos obsoletos",
+        columns=[
+            Column("so", "Sistema operativo", TEXT, width=320),
+            Column("equipos", "Equipos", INT),
+        ],
+        rows=[{"so": name, "equipos": qty} for name, qty in results],
+        removable=True,
+        note="La gráfica se ordena de mayor a menor cantidad de equipos.",
+    )
+    return ViewReview("os_obsoletos", "Sistemas operativos obsoletos", [table])
+
+
+def _payload(tables: dict[str, list[dict]]) -> dict:
+    rows = tables["so"]
+    return {
+        "total": sum(r["equipos"] for r in rows),
+        "cantidad_tipos": len(rows),
+        "por_so": {r["so"]: r["equipos"] for r in rows},
+    }
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
+    rows = sorted(review.current()["so"], key=lambda r: r["equipos"], reverse=True)
+    results = [(r["so"], r["equipos"]) for r in rows]
 
     doc = read_template(TEMPLATE)
     doc = doc.replace("</head>", f"<style>{HEADER_CSS}</style>\n</head>", 1)
     doc = doc.replace("<body>", "<body>\n" + HEADER_HTML, 1)
     doc = doc.replace("</body>", _dynamic_script(results) + "</body>", 1)
 
-    history.record(
-        "os_obsoletos",
-        start,
-        end,
-        {
-            "total": sum(qty for _, qty in results),
-            "cantidad_tipos": len(results),
-            "por_so": dict(results),
-        },
-    )
+    history.record("os_obsoletos", start, end, history_data(review, _payload))
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

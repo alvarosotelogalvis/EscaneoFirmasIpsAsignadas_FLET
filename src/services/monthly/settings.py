@@ -27,6 +27,8 @@ DEFAULT_CHECKLIST_PATH = (
 class MonthlyReportSettings:
     # Vacío = usar DEFAULT_CHECKLIST_PATH; solo se guarda si el usuario elige otro archivo.
     checklist_path: str = ""
+    # Mostrar el diálogo "Revisar datos" antes de generar las vistas que lo soportan.
+    review_before_generate: bool = True
 
     @classmethod
     def load(cls) -> "MonthlyReportSettings":
@@ -35,7 +37,10 @@ class MonthlyReportSettings:
             return cls()
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            return cls(checklist_path=data.get("checklist_path", ""))
+            return cls(
+                checklist_path=data.get("checklist_path", ""),
+                review_before_generate=bool(data.get("review_before_generate", True)),
+            )
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
             return cls()
 

@@ -26,6 +26,15 @@ class ReportView:
     sources: str
     template: str
     builder: Callable | None = None
+    # Vistas revisables (review.py): prepare(checklist, inicio, fin) -> ViewReview y
+    # render(review, inicio, fin) -> html. Si están, la UI muestra el diálogo de revisión entre
+    # los dos pasos; `builder` sigue sirviendo para generar sin revisar.
+    prepare: Callable | None = None
+    render: Callable | None = None
+
+    @property
+    def reviewable(self) -> bool:
+        return self.prepare is not None and self.render is not None
 
 
 VIEWS: list[ReportView] = [
@@ -44,6 +53,7 @@ VIEWS: list[ReportView] = [
     ReportView(
         "os_obsoletos", 5, "Sistemas operativos obsoletos",
         "Checklist · dbComputer + Politicas sin dueño y SO", os_obsoletos.TEMPLATE, builder=os_obsoletos.build,
+        prepare=os_obsoletos.prepare, render=os_obsoletos.render,
     ),
     ReportView(
         "versiones_agentes", 6, "Versiones del agente",

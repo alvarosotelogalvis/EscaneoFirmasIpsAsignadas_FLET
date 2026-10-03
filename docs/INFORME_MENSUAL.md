@@ -86,6 +86,33 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
     anterior"). Trae `reglas_ips` de 2026-05 a 2026-09; al 2026-10-02 aún no se había importado en
     esta máquina.
 
+## Revisión de datos antes de generar
+
+Al pulsar **Generar**, se abre el diálogo "Revisar datos" con los valores que mostrará la vista. Ahí
+el usuario puede:
+- corregir valores;
+- quitar filas o volver a incluirlas;
+- restaurar lo calculado, fila por fila o todo de una vez.
+
+**Cómo está hecho:**
+- **Dos pasos por vista:** `prepare(checklist, inicio, fin) -> ViewReview` y
+  `render(review, inicio, fin) -> html` (`src/services/monthly/review.py`), registrados en
+  `catalog.py`. `build` queda como `render(prepare(...))`.
+- **Diálogo:** `src/ui/review_dialog.py`. Una vista revisable lleva el ícono ✎ en la lista del módulo.
+- **Recálculo:** `render` recalcula lo derivado (porcentajes, totales, orden, deltas) a partir de los
+  datos finales.
+- **Histórico con lo corregido** (decisión del usuario): lo presentado es lo que queda como
+  referencia, para que las comparaciones mes a mes sean consistentes. Si hubo cambios se agregan
+  `"editado": true`, el cálculo original en `"calculado"` y la lista de `"cambios"`. Los cambios
+  también quedan en el panel de Actividad.
+- **Opcional:** la casilla "Revisar y corregir los datos antes de generar cada vista" se recuerda
+  en `config/monthly_report.json` (`review_before_generate`). Sin ella, se genera directo.
+
+| Vista | Revisión | Qué se edita |
+|---|---|---|
+| 5 · SO obsoletos | ✅ Piloto | Nombre del SO y equipos; se pueden quitar filas |
+| 2, 3, 4, 6, 7, 8 | Pendiente | Plan: una vista por commit. Las filiales no se quitan, porque las plantillas tienen posiciones fijas. En el Top 5, quitar una regla sube la siguiente. |
+
 ## Pendientes
 
 ### Después de la Fase 7

@@ -15,11 +15,13 @@ import flet as ft
 from src import theme
 from src.services.monthly import history
 from src.services.monthly.catalog import VIEWS, ReportView
+from src.services.monthly.review import ViewReview
 from src.services.monthly.checklist_loader import DATA_SHEETS, ChecklistData, ChecklistError, load_checklist
 from src.services.monthly.settings import MonthlyReportSettings
 from src.services.monthly.templates import open_in_browser, save_view
 from src.ui.components import section_card, stat_tile, step_badge
 from src.ui.log_panel import LogPanel
+from src.ui.review_dialog import open_review_dialog
 from src.utils.paths import monthly_output_dir
 
 
@@ -88,6 +90,14 @@ class MonthlyReportView:
             "Carga los datos del checklist para comenzar.", size=12, italic=True, selectable=True
         )
 
+        self.review_check = ft.Checkbox(
+            label="Revisar y corregir los datos antes de generar cada vista",
+            value=self.settings.review_before_generate,
+            tooltip="Muestra los datos calculados para corregir valores o quitar filas antes de crear la vista. "
+                    "Lo corregido también queda en el histórico.",
+            on_change=self._on_review_toggle,
+        )
+
         self._stats_row = ft.Row(spacing=7)
         self._views_column = ft.Column(spacing=4)
 
@@ -149,6 +159,7 @@ class MonthlyReportView:
             content=ft.Column(
                 spacing=7,
                 controls=[
+                    self.review_check,
                     self._views_column,
                     ft.Row(spacing=5, controls=[self.progress, self.status_text]),
                     ft.Row(
@@ -261,6 +272,11 @@ class MonthlyReportView:
                             ft.Text(view.sources, size=11, color=theme.MUTED_LIGHT, selectable=True),
                         ],
                     ),
+                    ft.Icon(
+                        ft.Icons.EDIT_NOTE, size=20, color=theme.PRIMARY,
+                        tooltip="Permite revisar y corregir los datos antes de generar",
+                        visible=view.reviewable,
+                    ),
                     action,
                 ],
             ),
@@ -275,6 +291,7 @@ class MonthlyReportView:
         self.btn_load.disabled = busy
         self.btn_default_path.disabled = busy
         self.btn_import_history.disabled = busy
+        self.review_check.disabled = busy
         self._refresh_views(update=False)
         self.page.update()
 
@@ -403,25 +420,73 @@ class MonthlyReportView:
             self.log_panel.log(f"No se pudo importar el histórico: {ex}", "error")
         self._refresh_stats()
 
+    def _on_review_toggle(self, e) -> None:
+        self.settings.review_before_generate = bool(e.control.value)
+        self.settings.save()
+
+    def _report_failure(self, view: ReportView, ex: Exception) -> None:
+        if isinstance(ex, (ChecklistError, FileNotFoundError, ValueError)):
+            self.log_panel.log(f"No se pudo generar '{view.title}': {ex}", "error")
+            self._set_busy(False, "No se pudo generar la vista.")
+        else:
+            self.log_panel.log(f"Error inesperado generando '{view.title}': {ex}", "error")
+            self._set_busy(False, "Ocurrió un error inesperado.")
+
+    def _publish(self, view: ReportView, html: str, start: date, end: date) -> None:
+        path = save_view(html, view.key, start, end)
+        open_in_browser(path)
+        self.log_panel.log(f"Vista generada: {path.name}", "success")
+        self._set_busy(False, f"'{view.title}' generada.")
+
     async def _generate_async(self, view: ReportView) -> None:
         period = self._read_period()
         if not period or not self.checklist:
             return
         start, end = period
+        review_first = view.reviewable and self.settings.review_before_generate
 
-        self._set_busy(True, f"Generando '{view.title}'...")
+        self._set_busy(True, f"{'Calculando datos de' if review_first else 'Generando'} '{view.title}'...")
         self.log_panel.log(f"Generando vista '{view.title}' ({start.isoformat()} a {end.isoformat()})...", "info")
         try:
-            html = await asyncio.to_thread(view.builder, self.checklist, start, end)
-            path = save_view(html, view.key, start, end)
-            open_in_browser(path)
-            self.log_panel.log(f"Vista generada: {path.name}", "success")
-            self._set_busy(False, f"'{view.title}' generada.")
-        except (ChecklistError, FileNotFoundError, ValueError) as ex:
-            self.log_panel.log(f"No se pudo generar '{view.title}': {ex}", "error")
-            self._set_busy(False, "No se pudo generar la vista.")
+            if not review_first:
+                html = await asyncio.to_thread(view.builder, self.checklist, start, end)
+                self._publish(view, html, start, end)
+                return
+            review = await asyncio.to_thread(view.prepare, self.checklist, start, end)
         except Exception as ex:  # noqa: BLE001
-            self.log_panel.log(f"Error inesperado generando '{view.title}': {ex}", "error")
-            self._set_busy(False, "Ocurrió un error inesperado.")
+            self._report_failure(view, ex)
+            return
+        finally:
+            self._refresh_stats()
+
+        def on_cancel():
+            self.log_panel.log(f"Generación de '{view.title}' cancelada en la revisión de datos.", "warning")
+            self._set_busy(False, "Generación cancelada.")
+
+        self.status_text.value = f"Revisa los datos de '{view.title}'..."
+        self.page.update()
+        open_review_dialog(
+            self.page, review,
+            on_confirm=lambda r: self.page.run_task(self._render_async, view, r, start, end),
+            on_cancel=on_cancel,
+        )
+
+    async def _render_async(self, view: ReportView, review: ViewReview, start: date, end: date) -> None:
+        self.status_text.value = f"Generando '{view.title}'..."
+        self.page.update()
+        changes = review.changes()
+        try:
+            html = await asyncio.to_thread(view.render, review, start, end)
+            if changes:
+                self.log_panel.log(
+                    f"'{view.title}' se generó con {len(changes)} dato(s) corregido(s) en la revisión "
+                    "(también quedan así en el histórico):",
+                    "warning",
+                )
+                for change in changes:
+                    self.log_panel.log(f"  {change}", "warning")
+            self._publish(view, html, start, end)
+        except Exception as ex:  # noqa: BLE001
+            self._report_failure(view, ex)
         finally:
             self._refresh_stats()

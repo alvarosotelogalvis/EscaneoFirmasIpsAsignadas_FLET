@@ -89,6 +89,13 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   template by element `id` with `html_fill.set_text` / `set_attr` (regex-based stand-ins for the
   original's BeautifulSoup calls — bs4 can't be installed behind the SSL proxy) and record their
   KPI with `history.record`.
+- `review.py` + `src/ui/review_dialog.py` — optional "Revisar datos" step before generating. A view
+  opts in by exposing `prepare(checklist, start, end) -> ViewReview` (editable tables + their
+  calculated copy) and `render(review, start, end) -> html` in its `ReportView`. `render` must
+  recompute derived values from `review.current()`, and must record history through
+  `review.history_data`. History stores the **edited** values by the user's decision, plus
+  `editado`/`calculado`/`cambios` when something changed. Views without `prepare`/`render` keep
+  using `builder` directly.
 - `templates.py` — templates are copied verbatim from the old portal into
   `assets/informe_mensual/plantillas/`; generated views go to `output/informe_mensual/` and open
   in the default browser (some templates pull Chart.js from a CDN).
