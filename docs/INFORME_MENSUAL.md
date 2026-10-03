@@ -37,8 +37,16 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
 - **dbComputer = una foto del inventario por fecha de carga** (normalmente una al mes, día 28): las
   vistas sobre esa hoja usan solo la foto más reciente del periodo (`Table.latest_snapshot`) para no
   contar equipos dos veces. En un mes normal da lo mismo que el original.
-- **Histórico de KPIs corregido**: un registro por mes y tipo, mes = mes de la fecha de fin. El
-  histórico del portal anterior se trae con "Importar histórico anterior" (una vez por máquina).
+- **Histórico de KPIs corregido**: un registro por mes y tipo, mes = mes de la fecha de fin.
+- **Histórico compartido en SharePoint** (decisión del usuario: cualquier compañero puede generar el
+  informe):
+  - Vive en `...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`, junto
+    al del portal, que no se modifica.
+  - Se crea solo la primera vez que alguien entra al módulo: fusiona el histórico local que tenía la
+    app (cache/) con el del portal.
+  - Si la biblioteca no está sincronizada o el archivo no se puede leer, la app avisa y no genera
+    vistas que escriban KPIs, en vez de trabajar con un histórico vacío.
+  - "Importar histórico anterior" queda solo para traer otro archivo a mano.
 - **Filiales en orden fijo** Bancolombia, BAES, BAM (`views/common.py::FILIALES`), que es el orden
   para el que están pensadas las posiciones de las plantillas.
 - **Sin pandas ni BeautifulSoup**: pip no llega a PyPI por el proxy SSL corporativo. Se usa
@@ -82,9 +90,8 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
     Las etiquetas incluyen el año ("Octubre 2026").
   - Como es una foto actual, generar un mes pasado reemplaza el registro de ese mes con los datos de
     hoy. Es lo esperado al generar el informe de septiembre a comienzos de octubre.
-  - Para ver los meses anteriores hay que **importar el histórico del portal** ("Importar histórico
-    anterior"). Trae `reglas_ips` de 2026-05 a 2026-09; al 2026-10-02 aún no se había importado en
-    esta máquina.
+  - Los meses anteriores salen del histórico compartido, que ya trae `reglas_ips` de 2026-05 a
+    2026-09 desde el portal.
 
 ## Revisión de datos antes de generar
 

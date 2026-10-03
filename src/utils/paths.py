@@ -96,4 +96,6 @@ def checklist_cache_file() -> Path:
 
 
 def kpi_history_file() -> Path:
+    """Histórico local que usaba la app antes de compartirlo en SharePoint. Hoy solo se lee una
+    vez, para fusionarlo al crear el compartido (ver monthly/history.py::ensure)."""
     return monthly_cache_dir() / "historial_kpis.json"

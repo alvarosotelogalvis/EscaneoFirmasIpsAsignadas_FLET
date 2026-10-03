@@ -99,8 +99,12 @@ plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador;
    las siguientes salen del caché (`cache/informe_mensual/checklist.pkl`) en un par de segundos.
    La casilla "Leer el checklist directamente desde SharePoint" está deshabilitada: queda
    reservada para leerlo vía Microsoft Graph más adelante.
-2. **Importar histórico anterior** (una sola vez): trae el `historial_kpis.json` del portal
-   anterior para que las vistas puedan compararse contra los meses previos.
+2. **Histórico de KPIs compartido**: está en la misma biblioteca de SharePoint
+   (`...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`), así que
+   todos los compañeros que generan el informe leen y escriben los mismos datos. Se crea solo la
+   primera vez, con los meses del portal anterior. **Importar histórico anterior** queda para traer
+   a mano otro `historial_kpis.json` del portal anterior. Las vistas se comparan contra los meses
+   previos de este histórico (delta de Equipos, donas de Reglas IPS).
 3. Ajusta el **periodo** (por defecto, el mes actual completo; los contadores y las vistas solo usan las filas de ese rango) y pulsa **Generar** en la vista
    que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
 4. **Revisar datos**: en todas las vistas (ícono ✎), antes de generar se abre un diálogo con los datos

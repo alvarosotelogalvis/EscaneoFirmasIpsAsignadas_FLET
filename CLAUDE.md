@@ -74,10 +74,19 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   API). `config/monthly_report.json` only stores an override chosen with "Seleccionar". The
   "Leer desde SharePoint" checkbox in the UI is a disabled placeholder — reading it via Graph
   would need a new app permission (`Sites.Read.All`/`Files.Read.All`; today only `Mail.Send`).
-- `history.py` — KPI history (`cache/informe_mensual/historial_kpis.json`), one entry per month
-  per KPI kind, month = month of the period's end date. Deliberately fixes the original's history
-  bugs (unbounded append, reads not filtered by kind, inconsistent month key); `import_legacy`
-  converts the old portal's `historial_kpis.json`.
+- `history.py` — KPI history, one entry per month per KPI kind, month = month of the period's end
+  date. Deliberately fixes the original's history bugs (unbounded append, reads not filtered by
+  kind, inconsistent month key); `import_legacy` converts the old portal's `historial_kpis.json`.
+  - **Shared by the whole team:** the file lives in the OneDrive-synced SharePoint library, next to
+    the portal's own history: `settings.DEFAULT_HISTORY_PATH` =
+    `.../PYTHON_AutInformeMensualWSPBancolombia/data/historico/historial_kpis_app.json`. The portal's
+    file has another format and is never written.
+  - **First use:** `ensure()` creates it by merging the old per-machine `cache/informe_mensual/historial_kpis.json`
+    (wins) with the portal's history.
+  - **Safety, since it's shared:** an unreadable or corrupt file raises `HistoryUnavailable` (a
+    ValueError) instead of being treated as empty, so nobody overwrites the team's data. Each write
+    re-reads the file right before saving and goes through a temp file + `os.replace`, with retries
+    while OneDrive holds a lock.
 - `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`,
   `os_obsoletos.py`, `intentos_intrusion.py`, `top5_reglas.py`, `reglas_ips.py`; views that need Trend
   Micro data instead of the checklist get it from `trend_data.py::get_snapshot()` — fixed client

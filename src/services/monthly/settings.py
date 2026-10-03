@@ -22,6 +22,12 @@ DEFAULT_CHECKLIST_PATH = (
     / "Checklist CWS Global.xlsx"
 )
 
+# Histórico de KPIs compartido por todo el equipo: en la misma biblioteca de SharePoint, junto al
+# histórico del portal original (que tiene otro formato y no se modifica). Ver history.py.
+_HISTORY_DIR = DEFAULT_CHECKLIST_PATH.parent / "data" / "historico"
+DEFAULT_HISTORY_PATH = _HISTORY_DIR / "historial_kpis_app.json"
+LEGACY_HISTORY_PATH = _HISTORY_DIR / "historial_kpis.json"
+
 
 @dataclass
 class MonthlyReportSettings:
@@ -29,6 +35,8 @@ class MonthlyReportSettings:
     checklist_path: str = ""
     # Mostrar el diálogo "Revisar datos" antes de generar las vistas que lo soportan.
     review_before_generate: bool = True
+    # Vacío = usar DEFAULT_HISTORY_PATH (compartido en SharePoint).
+    history_path: str = ""
 
     @classmethod
     def load(cls) -> "MonthlyReportSettings":
@@ -40,6 +48,7 @@ class MonthlyReportSettings:
             return cls(
                 checklist_path=data.get("checklist_path", ""),
                 review_before_generate=bool(data.get("review_before_generate", True)),
+                history_path=data.get("history_path", ""),
             )
         except (json.JSONDecodeError, UnicodeDecodeError, AttributeError):
             return cls()
@@ -51,3 +60,6 @@ class MonthlyReportSettings:
 
     def effective_checklist_path(self) -> str:
         return self.checklist_path or str(DEFAULT_CHECKLIST_PATH)
+
+    def effective_history_path(self) -> str:
+        return self.history_path or str(DEFAULT_HISTORY_PATH)

@@ -111,7 +111,7 @@ class MonthlyReportView:
             self.page,
             title="Datos de origen",
             icon=ft.Icons.TABLE_CHART_OUTLINED,
-            subtitle="Checklist CWS Global (Excel) e histórico de KPIs de meses anteriores.",
+            subtitle="Checklist CWS Global (Excel) e histórico de KPIs de meses anteriores, ambos en SharePoint.",
             content=ft.Column(
                 spacing=7,
                 controls=[
@@ -124,6 +124,10 @@ class MonthlyReportView:
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
                         controls=[self.coverage_text, self.btn_import_history],
+                    ),
+                    ft.Text(
+                        f"Histórico de KPIs compartido (SharePoint): {self.settings.effective_history_path()}",
+                        size=11, color=theme.MUTED_LIGHT, selectable=True,
                     ),
                 ],
             ),
@@ -177,12 +181,28 @@ class MonthlyReportView:
 
         return ft.Column(spacing=9, controls=[source_card, period_card, views_card])
 
+    def _check_history(self) -> None:
+        """Verifica el histórico compartido y lo crea si es la primera vez (fusionando el local
+        anterior y el del portal), avisando en Actividad."""
+        try:
+            if history.ensure():
+                self.log_panel.log(
+                    f"Se creó el histórico de KPIs compartido en {history.history_file()} con los meses del "
+                    "portal anterior y los generados antes en esta máquina.",
+                    "success",
+                )
+        except history.HistoryUnavailable as ex:
+            self.log_panel.log(f"{ex} Las vistas no podrán guardar ni comparar KPIs hasta resolverlo.", "error")
+        self._refresh_stats(update=False)
+
     def on_show(self) -> None:
-        """Se llama cada vez que el usuario entra al módulo: la primera vez carga solo el checklist
-        (la ruta elegida o, si no hay, la ruta por defecto), desde el caché si el Excel no cambió."""
+        """Se llama cada vez que el usuario entra al módulo: la primera vez revisa el histórico
+        compartido y carga el checklist (la ruta elegida o, si no hay, la ruta por defecto), desde el
+        caché si el Excel no cambió."""
         if self._auto_load_attempted or self._busy or self.checklist:
             return
         self._auto_load_attempted = True
+        self._check_history()
         path = self.settings.effective_checklist_path()
         if not Path(path).exists():
             self.log_panel.log(
@@ -211,10 +231,14 @@ class MonthlyReportView:
         def fmt(value: int | None) -> str:
             return "—" if value is None else f"{value:,}".replace(",", ".")
 
+        try:
+            history_months = str(history.months_count())
+        except history.HistoryUnavailable:
+            history_months = "—"
         self._stats_row.controls = [
             stat_tile("Equipos en el periodo", fmt(counts["dbComputer"]), ft.Icons.COMPUTER_OUTLINED, theme.PRIMARY),
             stat_tile("Intrusiones en el periodo", fmt(counts["dbIntrusion"]), ft.Icons.GPP_MAYBE_OUTLINED, theme.WARNING),
-            stat_tile("Meses en histórico", str(history.months_count()), ft.Icons.HISTORY, theme.ACCENT),
+            stat_tile("Meses en histórico", history_months, ft.Icons.HISTORY, theme.ACCENT),
         ]
 
         if not self.checklist:

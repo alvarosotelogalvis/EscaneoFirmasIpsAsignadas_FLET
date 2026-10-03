@@ -1,4 +1,4 @@
-"""Histórico de KPIs del informe mensual (cache/informe_mensual/historial_kpis.json).
+"""Histórico de KPIs del informe mensual, compartido en SharePoint (historial_kpis_app.json).
 
 Sirve para comparar contra meses anteriores (p. ej. el delta de "Buen estado" de la vista de
 equipos, o los 3 últimos meses de la vista de reglas IPS). Formato:
@@ -23,35 +23,99 @@ varios problemas:
   fecha de inicio pero leía por fecha de fin).
 
 `import_legacy` trae el historial_kpis.json del portal original para no perder los meses previos.
+
+**Histórico compartido**: el archivo vive en la biblioteca de SharePoint sincronizada por OneDrive
+(`settings.DEFAULT_HISTORY_PATH`, junto al histórico del portal), para que cualquier compañero que
+genere el informe lea y escriba los mismos datos. La primera vez que no existe se crea solo
+(`ensure`), fusionando el histórico local que tenía la app antes (cache/informe_mensual/) con el
+del portal. Como es un archivo compartido:
+- si no se puede leer (carpeta no sincronizada, JSON dañado o a medio sincronizar) se levanta
+  `HistoryUnavailable` en vez de tratarlo como vacío, para no pisar los datos de todos;
+- cada escritura vuelve a leer el archivo justo antes y escribe en un temporal que luego
+  reemplaza al original, así no se pierde lo que otro compañero haya guardado entretanto.
 """
 
 import json
+import os
+import time
 from datetime import date, datetime
 from pathlib import Path
 
-from src.utils.paths import kpi_history_file
+from src.services.monthly.settings import LEGACY_HISTORY_PATH, MonthlyReportSettings
+from src.utils.paths import kpi_history_file as local_history_file
 
 _META_KEYS = {"fecha_inicio", "fecha_fin", "fecha_generacion"}
+_WRITE_RETRIES = 5  # OneDrive puede tener el archivo bloqueado un momento mientras sincroniza
+
+
+class HistoryUnavailable(ValueError):
+    """No se pudo leer o escribir el histórico compartido; el mensaje es para el usuario."""
 
 
 def month_key(day: date) -> str:
     return day.strftime("%Y-%m")
 
 
-def _load() -> dict:
-    path = kpi_history_file()
-    if not path.exists():
-        return {"version": 2, "months": {}}
+def history_file() -> Path:
+    return Path(MonthlyReportSettings.load().effective_history_path())
+
+
+def _read(path: Path) -> dict:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return {"version": 2, "months": {}}
-    data.setdefault("months", {})
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as ex:
+        raise HistoryUnavailable(
+            f"No se pudo leer el histórico de KPIs ({path}): {ex}. Si OneDrive lo está sincronizando, "
+            "espera un momento e inténtalo de nuevo."
+        ) from ex
+    if not isinstance(data, dict) or not isinstance(data.get("months"), dict):
+        raise HistoryUnavailable(f"El histórico de KPIs ({path}) no tiene el formato esperado.")
     return data
 
 
+def _write(path: Path, data: dict) -> None:
+    tmp = path.with_name(path.name + ".tmp")
+    for attempt in range(_WRITE_RETRIES):
+        try:
+            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == _WRITE_RETRIES - 1:
+                raise HistoryUnavailable(
+                    f"No se pudo guardar el histórico de KPIs ({path}): el archivo está bloqueado, "
+                    "posiblemente por la sincronización de OneDrive. Inténtalo de nuevo en un momento."
+                ) from None
+            time.sleep(0.5)
+
+
+def ensure() -> bool:
+    """Crea el histórico compartido si aún no existe (fusionando el local anterior de la app y el
+    del portal). Devuelve True si lo creó."""
+    path = history_file()
+    if path.exists():
+        return False
+    if not path.parent.exists():
+        raise HistoryUnavailable(
+            f"No se encontró la carpeta del histórico compartido: {path.parent}. Verifica que la "
+            "biblioteca de SharePoint 'Linea TrendMicro - Key_pass' esté sincronizada con OneDrive."
+        )
+    local = local_history_file()
+    data = _read(local) if local.exists() else {"version": 2, "months": {}}
+    data["version"] = 2
+    _write(path, data)
+    if LEGACY_HISTORY_PATH.exists():
+        import_legacy(LEGACY_HISTORY_PATH)  # solo agrega lo que falte: lo generado con la app gana
+    return True
+
+
+def _load() -> dict:
+    ensure()
+    return _read(history_file())
+
+
 def _save(data: dict) -> None:
-    kpi_history_file().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    _write(history_file(), data)
 
 
 def record(kind: str, start: date, end: date, data: dict) -> None:
@@ -90,7 +154,9 @@ def last_months(kind: str, n: int, up_to: str) -> list[tuple[str, dict]]:
 
 
 def months_count() -> int:
-    return len(_load()["months"])
+    """Solo lee (no crea el histórico compartido si aún no existe; eso lo hace `ensure`)."""
+    path = history_file()
+    return len(_read(path)["months"]) if path.exists() else 0
 
 
 def import_legacy(path: str | Path) -> int:
