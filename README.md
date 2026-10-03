@@ -103,7 +103,7 @@ plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador;
    anterior para que las vistas puedan compararse contra los meses previos.
 3. Ajusta el **periodo** (por defecto, el mes actual completo; los contadores y las vistas solo usan las filas de ese rango) y pulsa **Generar** en la vista
    que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
-4. **Revisar datos**: en las vistas con el ícono ✎, antes de generar se abre un diálogo con los datos
+4. **Revisar datos**: en todas las vistas (ícono ✎), antes de generar se abre un diálogo con los datos
    calculados para corregir valores o quitar filas. Lo corregido se resalta y se puede restaurar.
    La vista y el histórico de KPIs quedan con los datos corregidos, y el cálculo original se
    guarda aparte para auditoría. Se desactiva con la casilla "Revisar y corregir los datos antes de

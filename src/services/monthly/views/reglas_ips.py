@@ -14,6 +14,8 @@ Diferencias con el original:
 - Un mes sin registro muestra "Sin datos" con la dona vacía, en vez de los valores de ejemplo de
   la plantilla (Enero 1000/3000...).
 - No se escriben los JSON de auditoría (reglasIps.json, computers.json, reglas_usadas.json).
+
+Revisable (ver review.py): usadas y total del mes del periodo; el % de su dona se recalcula.
 """
 
 from datetime import date
@@ -21,6 +23,7 @@ from datetime import date
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData
 from src.services.monthly.html_fill import set_attr, set_text
+from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 from src.services.monthly.trend_data import get_snapshot
 
@@ -56,10 +59,31 @@ def _month_label(month: str) -> str:
     return f"{MONTH_NAMES[int(number) - 1]} {year}"
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
+def _payload(tables: dict[str, list[dict]]) -> dict:
+    row = tables["mes"][0]
+    total, used = row["total"], row["usadas"]
+    return {"total": total, "usadas": used, "porcentaje": round(used / total * 100, 1) if total else 0}
+
+
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
     metrics = compute_metrics()
+    table = ReviewTable(
+        key="mes",
+        title="Reglas IPS del mes",
+        columns=[
+            Column("mes", "Mes", TEXT, editable=False, width=160),
+            Column("usadas", "Reglas usadas", INT, width=120),
+            Column("total", "Total del catálogo", INT, width=140),
+        ],
+        rows=[{"mes": _month_label(history.month_key(end)), "usadas": metrics["usadas"], "total": metrics["total"]}],
+        note="Solo se edita el mes del periodo; las otras dos donas salen del histórico tal como quedaron.",
+    )
+    return ViewReview("estado_consola_reglas_ips", "Estado consola – Reglas IPS", [table])
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
     month = history.month_key(end)
-    history.record(KIND, start, end, metrics)
+    history.record(KIND, start, end, history_data(review, _payload))
 
     months = history.last_months(KIND, STEPS, month)
     steps: list[tuple[str, dict] | None] = [None] * (STEPS - len(months)) + months
@@ -76,3 +100,7 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
         doc = set_text(doc, f"Mes{idx}", _month_label(month_key))
         doc = set_attr(doc, f"Circle{idx}", "stroke-dashoffset", _dash_offset(data.get("porcentaje", 0)))
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

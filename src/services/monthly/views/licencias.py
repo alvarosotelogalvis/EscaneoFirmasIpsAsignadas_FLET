@@ -10,6 +10,8 @@ histórico queda registrado el KPI.
 Diferencias con el original:
 - El encabezado "Filial" se busca en las primeras filas en vez de asumir la fila 2 fija.
 - Si falta una filial, se reporta el error en vez de dibujar la tarjeta en 0 sin avisar.
+
+Revisable (ver review.py): cantidad y usadas por filial; el % usado se recalcula.
 """
 
 from datetime import date
@@ -17,6 +19,7 @@ from datetime import date
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.html_fill import set_attr, set_text
+from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 from src.services.monthly.views.common import FILIALES
 
@@ -70,8 +73,35 @@ def _gradient(percent: float) -> str:
     )
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
+def _licenses_from_rows(rows: list[dict]) -> dict:
+    return {
+        row["filial"]: {
+            "total": row["total"],
+            "usadas": row["usadas"],
+            "porcentaje": round(row["usadas"] / row["total"] * 100, 1) if row["total"] > 0 else 0,
+        }
+        for row in rows
+    }
+
+
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
     licenses = read_licenses(checklist)
+    table = ReviewTable(
+        key="filiales",
+        title="Licencias por filial",
+        columns=[
+            Column("filial", "Filial", TEXT, editable=False, width=140),
+            Column("total", "Cantidad", INT),
+            Column("usadas", "Usadas", INT),
+        ],
+        rows=[{"filial": key, "total": licenses[key]["total"], "usadas": licenses[key]["usadas"]} for key, _ in FILIALES],
+        note="El % usado (el degradado de cada tarjeta) se recalcula.",
+    )
+    return ViewReview("licencias", "Licenciamiento y alcanzabilidad", [table])
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
+    licenses = _licenses_from_rows(review.current()["filiales"])
 
     doc = read_template(TEMPLATE)
     for key, card in FILIALES:
@@ -80,5 +110,9 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
         doc = set_text(doc, f"LicUsadas{card}", lic["usadas"])
         doc = set_attr(doc, f"CardLic{card}", "style", f"background: {_gradient(lic['porcentaje'])};")
 
-    history.record("licencias", start, end, licenses)
+    history.record("licencias", start, end, history_data(review, lambda t: _licenses_from_rows(t["filiales"])))
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

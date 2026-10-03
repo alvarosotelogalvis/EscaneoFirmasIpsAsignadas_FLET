@@ -94,8 +94,9 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   calculated copy) and `render(review, start, end) -> html` in its `ReportView`. `render` must
   recompute derived values from `review.current()`, and must record history through
   `review.history_data`. History stores the **edited** values by the user's decision, plus
-  `editado`/`calculado`/`cambios` when something changed. Views without `prepare`/`render` keep
-  using `builder` directly.
+  `editado`/`calculado`/`cambios` when something changed. Every ported view implements
+  `prepare`/`render`, with `build = render(prepare(...))`. `catalog._ported` wires all three.
+  `builder` alone is used when the review checkbox is off.
 - `templates.py` — templates are copied verbatim from the old portal into
   `assets/informe_mensual/plantillas/`; generated views go to `output/informe_mensual/` and open
   in the default browser (some templates pull Chart.js from a CDN).

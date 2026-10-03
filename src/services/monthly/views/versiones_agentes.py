@@ -9,6 +9,8 @@ Diferencias con el original:
 - Se usa solo la foto más reciente de dbComputer dentro del periodo (`Table.latest_snapshot`).
 - Las filiales van en el orden fijo de FILIALES (Bancolombia, BAES, BAM) en vez de "las 3 con más
   equipos": las posiciones de mini-cards y badges de la plantilla están pensadas para ese orden.
+
+Revisable (ver review.py): actualizados y desactualizados por filial; totales y dona se recalculan.
 """
 
 import re
@@ -16,6 +18,7 @@ from datetime import date
 
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
+from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 from src.services.monthly.views.common import FILIALES
 
@@ -121,8 +124,47 @@ def _dynamic_section(metrics: dict) -> str:
     return "  <!-- Desactualizados por filial -->\n" + badges + "\n  <!-- Mini-cards por filial -->\n" + cards
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
+def _metrics_from_rows(rows: list[dict]) -> dict:
+    return {
+        row["filial"]: {
+            "actualizados": row["actualizados"],
+            "desactualizados": row["desactualizados"],
+            "total": row["actualizados"] + row["desactualizados"],
+        }
+        for row in rows
+    }
+
+
+def _payload(tables: dict[str, list[dict]]) -> dict:
+    metrics = _metrics_from_rows(tables["filiales"])
+    return {
+        "total_actualizados": sum(m["actualizados"] for m in metrics.values()),
+        "total_desactualizados": sum(m["desactualizados"] for m in metrics.values()),
+        "por_filial": metrics,
+    }
+
+
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
     metrics = compute_metrics(checklist, start, end)
+    table = ReviewTable(
+        key="filiales",
+        title="Versiones del agente por filial",
+        columns=[
+            Column("filial", "Filial", TEXT, editable=False, width=140),
+            Column("actualizados", "Actualizados", INT),
+            Column("desactualizados", "Desactualizados", INT, width=130),
+        ],
+        rows=[
+            {"filial": key, "actualizados": metrics[key]["actualizados"], "desactualizados": metrics[key]["desactualizados"]}
+            for key, _ in FILIALES
+        ],
+        note="El total por filial y las proporciones de la dona se recalculan.",
+    )
+    return ViewReview("versiones_agentes", "Versiones del agente", [table])
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
+    metrics = _metrics_from_rows(review.current()["filiales"])
     doc = read_template(TEMPLATE)
 
     # 1. Dona: reemplaza el conic-gradient de ejemplo del CSS por el calculado.
@@ -151,14 +193,9 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
     )
     doc = doc.replace("</div>\n\n<!-- =", f'</div>\n<div class="page-note">{NOTE_TEXT}</div>\n\n<!-- =', 1)
 
-    history.record(
-        "versiones_agentes",
-        start,
-        end,
-        {
-            "total_actualizados": sum(m["actualizados"] for m in metrics.values()),
-            "total_desactualizados": sum(m["desactualizados"] for m in metrics.values()),
-            "por_filial": metrics,
-        },
-    )
+    history.record("versiones_agentes", start, end, history_data(review, _payload))
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

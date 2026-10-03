@@ -10,6 +10,8 @@ Diferencias con el original:
   con un mes normal da lo mismo, pero no duplica equipos si el periodo abarca varias fotos.
 - El delta compara contra el último mes con registro de "equipos" anterior al del periodo (el
   original podía tomar un registro de otro tipo y quedarse sin delta).
+
+Revisable (ver review.py): buen estado y en proceso por filial; el % y el delta se recalculan.
 """
 
 from datetime import date
@@ -17,6 +19,7 @@ from datetime import date
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.html_fill import set_attr, set_text
+from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 from src.services.monthly.views.common import FILIALES
 
@@ -76,8 +79,39 @@ def _delta(current: float, previous: float | None) -> tuple[str, str]:
     return f"{current}% (0%)", "color:#6b7280;"
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    metrics, _ = compute_metrics(checklist, start, end)
+def _metrics_from_rows(rows: list[dict]) -> dict:
+    metrics = {}
+    for row in rows:
+        good, in_progress = row["buen_estado"], row["en_proceso"]
+        total = good + in_progress
+        metrics[row["filial"]] = {
+            "buen_estado": good,
+            "en_proceso": in_progress,
+            "total": total,
+            "porcentaje": round(good / total * 100, 1) if total > 0 else 0,
+        }
+    return metrics
+
+
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+    metrics, snapshot_day = compute_metrics(checklist, start, end)
+    table = ReviewTable(
+        key="filiales",
+        title="Equipos por filial",
+        columns=[
+            Column("filial", "Filial", TEXT, editable=False, width=140),
+            Column("buen_estado", "Buen estado", INT),
+            Column("en_proceso", "En proceso de gestión", INT, width=160),
+        ],
+        rows=[{"filial": key, **{k: metrics[key][k] for k in ("buen_estado", "en_proceso")}} for key, _ in FILIALES],
+        note=f"Foto de dbComputer del {snapshot_day.isoformat()}. El % en buen estado y el delta contra "
+             "el mes anterior se recalculan.",
+    )
+    return ViewReview("estado_consola_equipos", "Estado consola – Equipos", [table])
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
+    metrics = _metrics_from_rows(review.current()["filiales"])
     prev = history.previous(history.month_key(end), "equipos")
     prev_data = prev[1] if prev else {}
 
@@ -93,5 +127,9 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
         doc = set_attr(doc, f"ProgresoCard{card}", "style", f"width:{m['porcentaje']}%")
         doc = set_text(doc, COMMENT_IDS[key], m["en_proceso"])
 
-    history.record("equipos", start, end, metrics)
+    history.record("equipos", start, end, history_data(review, lambda t: _metrics_from_rows(t["filiales"])))
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

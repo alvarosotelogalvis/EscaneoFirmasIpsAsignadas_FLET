@@ -17,6 +17,10 @@ Diferencias con el original:
   severidad, CVSS e ID; CVSS -1 (sin puntaje) se muestra como N/A.
 - El título deja espacio al badge "#n", que en la plantilla lo tapaba.
 - Se guarda el top 5 en el histórico ("top5_reglas_asignadas"); el original no lo guardaba.
+
+Revisable (ver review.py): se ofrecen las 5 primeras más 5 de reserva; se puede corregir nombre,
+severidad, CVSS y equipos, o quitar reglas (sube la siguiente). La vista toma las 5 filas activas
+con más equipos.
 """
 
 import html
@@ -26,11 +30,13 @@ from datetime import date
 
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData
+from src.services.monthly.review import CHOICE, INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 from src.services.monthly.trend_data import get_snapshot
 
 TEMPLATE = "4Top5ReglasMayorProteccionv3.html"
 TOP_N = 5
+RESERVE = 5  # reglas extra que se ofrecen en la revisión para reemplazar las que se quiten
 TITLE_CHARS = 45
 
 SEVERITY = {  # severidad de la API -> (clase CSS de la plantilla, etiqueta)
@@ -132,11 +138,55 @@ def _fill_card(card: str, rule: dict, idx: int, max_count: int) -> str:
     return re.sub(r'class="fill" style="height:\d+%"', lambda m: f'class="fill" style="height:{next(heights, 10)}%"', card)
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
     snapshot = get_snapshot()
-    top = compute_top(snapshot)
-    if not top:
+    candidates = compute_top(snapshot, TOP_N + RESERVE)
+    if not candidates:
         raise ValueError(f"Ningún equipo de '{snapshot.client_name}' tiene reglas IPS asignadas.")
+    table = ReviewTable(
+        key="reglas",
+        title="Reglas IPS más asignadas",
+        columns=[
+            Column("name", "Regla", TEXT, width=300),
+            Column("severidad", "Severidad", CHOICE, choices=[label for _, label in SEVERITY.values()], width=120),
+            Column("cvss", "CVSS", TEXT, width=70),
+            Column("equipos", "Equipos", INT, width=90),
+        ],
+        # "id"/"identifier" no se muestran pero viajan con la fila al histórico.
+        rows=[
+            {"name": r["name"], "severidad": SEVERITY.get(r["severity"], DEFAULT_SEVERITY)[1], "cvss": r["cvss"],
+             "equipos": r["equipos"], "id": r["id"], "identifier": r["identifier"]}
+            for r in candidates
+        ],
+        removable=True,
+        note=f"En la vista salen las {TOP_N} primeras filas que no estén quitadas, ordenadas por equipos; "
+             f"las {RESERVE} siguientes son de reserva: si quitas una regla, sube la siguiente.",
+    )
+    context = {
+        "client": snapshot.client_name,
+        "computers": len(snapshot.computers),
+        "taken": snapshot.taken_at.strftime("%Y-%m-%d %H:%M"),
+    }
+    return ViewReview("top5_reglas_asignadas", "Top 5 reglas IPS más asignadas", [table], context)
+
+
+def _top_from_rows(rows: list[dict]) -> list[dict]:
+    """Las TOP_N filas activas con más equipos (orden estable ante empates), con la severidad
+    convertida de vuelta a la clave de la API."""
+    label_to_key = {label: key for key, (_, label) in SEVERITY.items()}
+    ranked = sorted(rows, key=lambda r: r["equipos"], reverse=True)[:TOP_N]
+    return [
+        {"id": r["id"], "identifier": r["identifier"], "name": r["name"],
+         "severity": label_to_key.get(r["severidad"], "medium"), "cvss": r["cvss"], "equipos": r["equipos"]}
+        for r in ranked
+    ]
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
+    top = _top_from_rows(review.current()["reglas"])
+    if not top:
+        raise ValueError("Se quitaron todas las reglas: no queda nada que mostrar en la vista.")
+    ctx = review.context
 
     doc = read_template(TEMPLATE)
     cards = list(_CARD_RE.finditer(doc))
@@ -149,11 +199,10 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
         new_card = _fill_card(match.group(0), top[idx], idx, max_count) if idx < len(top) else ""
         doc = doc[: match.start()] + new_card + doc[match.end():]
 
-    taken = snapshot.taken_at.strftime("%Y-%m-%d %H:%M")
     doc = doc.replace(
         "<p>Visual con criticidad por color y descripción externa debajo de cada elemento.</p>",
-        f"<p>Reglas asignadas a más equipos en la consola de {html.escape(snapshot.client_name)} "
-        f"({len(snapshot.computers)} equipos), consultada el {taken}.</p>",
+        f"<p>Reglas asignadas a más equipos en la consola de {html.escape(ctx['client'])} "
+        f"({ctx['computers']} equipos), consultada el {ctx['taken']}.</p>",
         1,
     )
     doc = doc.replace(
@@ -169,6 +218,13 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
         "top5_reglas_asignadas",
         start,
         end,
-        {"total_equipos": len(snapshot.computers), "consultado": taken, "top5": top},
+        history_data(
+            review,
+            lambda t: {"total_equipos": ctx["computers"], "consultado": ctx["taken"], "top5": _top_from_rows(t["reglas"])},
+        ),
     )
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

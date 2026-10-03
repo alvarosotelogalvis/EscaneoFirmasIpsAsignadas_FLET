@@ -108,10 +108,18 @@ el usuario puede:
 - **Opcional:** la casilla "Revisar y corregir los datos antes de generar cada vista" se recuerda
   en `config/monthly_report.json` (`review_before_generate`). Sin ella, se genera directo.
 
-| Vista | Revisión | Qué se edita |
+Todas las vistas son revisables. Las filiales no se pueden quitar, porque las plantillas tienen
+posiciones fijas para las 3.
+
+| Vista | Qué se edita | Qué se recalcula |
 |---|---|---|
-| 5 · SO obsoletos | ✅ Piloto | Nombre del SO y equipos; se pueden quitar filas |
-| 2, 3, 4, 6, 7, 8 | Pendiente | Plan: una vista por commit. Las filiales no se quitan, porque las plantillas tienen posiciones fijas. En el Top 5, quitar una regla sube la siguiente. |
+| 2 · Equipos | Buen estado, en proceso (por filial) | % en buen estado, barra, delta vs. mes anterior |
+| 3 · Reglas IPS | Usadas y total del mes del periodo | % de su dona; las otras 2 donas salen del histórico |
+| 4 · Top 5 reglas | Nombre, severidad, CVSS, equipos; quitar reglas | Orden por equipos, color, barras. Se ofrecen 5 de reserva: al quitar una sube la siguiente |
+| 5 · SO obsoletos | Nombre del SO, equipos; quitar filas | Orden y escala de la gráfica |
+| 6 · Versiones del agente | Actualizados, desactualizados (por filial) | Totales y proporciones de la dona |
+| 7 · Licencias | Cantidad, usadas (por filial) | % usado (degradado) |
+| 8 · Intentos de intrusión | Total, críticos y altos, con reset (por filial) | % de cada tarjeta |
 
 ## Pendientes
 

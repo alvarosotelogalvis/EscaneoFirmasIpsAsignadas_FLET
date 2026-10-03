@@ -14,6 +14,8 @@ Diferencias con el original:
   Banistmo) no se cuentan: la plantilla tiene colores solo para 3 tarjetas.
 - Los porcentajes de una tarjeta en 0 se muestran como 0.0% (el original daba NaN%).
 - La columna de severidad se acepta como "Serveridad" (checklist real) o "Severidad".
+
+Revisable (ver review.py): total, críticos/altos y con reset por filial; los % se recalculan.
 """
 
 import json
@@ -22,6 +24,7 @@ from datetime import date
 
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
+from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
 from src.services.monthly.templates import read_template
 from src.services.monthly.views.common import FILIALES
 
@@ -71,8 +74,36 @@ def compute_metrics(checklist: ChecklistData, start: date, end: date) -> list[di
     return [{"linea": key, **counts[key.upper()]} for key, _ in FILIALES]
 
 
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    results = compute_metrics(checklist, start, end)
+def _payload(tables: dict[str, list[dict]]) -> dict:
+    results = tables["filiales"]
+    # Mismas claves que el histórico del portal original, más el detalle por filial.
+    return {
+        "total": sum(r["total"] for r in results),
+        "critAlt": sum(r["critAlt"] for r in results),
+        "accion": sum(r["accion"] for r in results),
+        "filiales": sum(1 for r in results if r["total"]),
+        "por_filial": {r["linea"]: {k: r[k] for k in ("total", "critAlt", "accion")} for r in results},
+    }
+
+
+def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+    table = ReviewTable(
+        key="filiales",
+        title="Intentos de intrusión por filial",
+        columns=[
+            Column("linea", "Filial", TEXT, editable=False, width=140),
+            Column("total", "Total", INT),
+            Column("critAlt", "Críticos y altos", INT, width=130),
+            Column("accion", "Con reset", INT),
+        ],
+        rows=compute_metrics(checklist, start, end),
+        note="Los porcentajes de cada tarjeta se recalculan sobre el total.",
+    )
+    return ViewReview("intentos_intrusion", "Intentos de intrusión", [table])
+
+
+def render(review: ViewReview, start: date, end: date) -> str:
+    results = review.current()["filiales"]
 
     doc = read_template(TEMPLATE)
     doc, replaced = re.subn(
@@ -88,17 +119,9 @@ def build(checklist: ChecklistData, start: date, end: date) -> str:
         doc = doc.replace(old, new, 1)
     doc = doc.replace("Periodo actual", f"Periodo: {start.isoformat()} al {end.isoformat()}", 1)
 
-    history.record(
-        "intentos_intrusion",
-        start,
-        end,
-        {
-            # Mismas claves que el histórico del portal original, más el detalle por filial.
-            "total": sum(r["total"] for r in results),
-            "critAlt": sum(r["critAlt"] for r in results),
-            "accion": sum(r["accion"] for r in results),
-            "filiales": sum(1 for r in results if r["total"]),
-            "por_filial": {r["linea"]: {k: r[k] for k in ("total", "critAlt", "accion")} for r in results},
-        },
-    )
+    history.record("intentos_intrusion", start, end, history_data(review, _payload))
     return doc
+
+
+def build(checklist: ChecklistData, start: date, end: date) -> str:
+    return render(prepare(checklist, start, end), start, end)

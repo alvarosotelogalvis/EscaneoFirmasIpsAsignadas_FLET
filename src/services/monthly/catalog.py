@@ -37,34 +37,29 @@ class ReportView:
         return self.prepare is not None and self.render is not None
 
 
+def _ported(module, key: str, number: int, title: str, sources: str) -> ReportView:
+    """Vista portada y revisable: el módulo expone TEMPLATE, build, prepare y render."""
+    return ReportView(
+        key, number, title, sources, module.TEMPLATE,
+        builder=module.build, prepare=module.prepare, render=module.render,
+    )
+
+
 VIEWS: list[ReportView] = [
-    ReportView(
-        "estado_consola_equipos", 2, "Estado consola – Equipos",
-        "Checklist · dbComputer + histórico", equipos.TEMPLATE, builder=equipos.build,
+    _ported(equipos, "estado_consola_equipos", 2, "Estado consola – Equipos", "Checklist · dbComputer + histórico"),
+    _ported(
+        reglas_ips, "estado_consola_reglas_ips", 3, "Estado consola – Reglas IPS",
+        "Trend Micro (Bancolombia) · reglas + equipos + histórico",
     ),
-    ReportView(
-        "estado_consola_reglas_ips", 3, "Estado consola – Reglas IPS",
-        "Trend Micro (Bancolombia) · reglas + equipos + histórico", reglas_ips.TEMPLATE, builder=reglas_ips.build,
+    _ported(
+        top5_reglas, "top5_reglas_asignadas", 4, "Top 5 reglas IPS más asignadas",
+        "Trend Micro (Bancolombia) · reglas + equipos",
     ),
-    ReportView(
-        "top5_reglas_asignadas", 4, "Top 5 reglas IPS más asignadas",
-        "Trend Micro (Bancolombia) · reglas + equipos", top5_reglas.TEMPLATE, builder=top5_reglas.build,
+    _ported(
+        os_obsoletos, "os_obsoletos", 5, "Sistemas operativos obsoletos",
+        "Checklist · dbComputer + Politicas sin dueño y SO",
     ),
-    ReportView(
-        "os_obsoletos", 5, "Sistemas operativos obsoletos",
-        "Checklist · dbComputer + Politicas sin dueño y SO", os_obsoletos.TEMPLATE, builder=os_obsoletos.build,
-        prepare=os_obsoletos.prepare, render=os_obsoletos.render,
-    ),
-    ReportView(
-        "versiones_agentes", 6, "Versiones del agente",
-        "Checklist · dbComputer", versiones_agentes.TEMPLATE, builder=versiones_agentes.build,
-    ),
-    ReportView(
-        "licencias", 7, "Licenciamiento y alcanzabilidad",
-        "Checklist · 1. Informe mensual", licencias.TEMPLATE, builder=licencias.build,
-    ),
-    ReportView(
-        "intentos_intrusion", 8, "Intentos de intrusión",
-        "Checklist · dbIntrusion", intentos_intrusion.TEMPLATE, builder=intentos_intrusion.build,
-    ),
+    _ported(versiones_agentes, "versiones_agentes", 6, "Versiones del agente", "Checklist · dbComputer"),
+    _ported(licencias, "licencias", 7, "Licenciamiento y alcanzabilidad", "Checklist · 1. Informe mensual"),
+    _ported(intentos_intrusion, "intentos_intrusion", 8, "Intentos de intrusión", "Checklist · dbIntrusion"),
 ]
