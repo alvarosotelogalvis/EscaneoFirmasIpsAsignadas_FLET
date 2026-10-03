@@ -5,7 +5,7 @@ El portal original los tomaba de unos JSON del día (reglas_<fecha>.json / compu
 que bajaba un proceso en segundo plano con una sola API key. Aquí se usa el cliente
 `REPORT_CLIENT` configurado en "Gestionar clientes" (su consola incluye todas las filiales):
 - reglas: el caché del paso 1 del Gestor de Firmas (cache/rules_<cliente>.json), descargándolo si
-  no existe o si le faltan reglas que los equipos tienen asignadas;
+  no existe, si tiene más de un día o si le faltan reglas que los equipos tienen asignadas;
 - equipos: `fetch_computers_ips` (paginado, solo Intrusion Prevention).
 
 Es una foto del momento, no del periodo. Se guarda en memoria `SNAPSHOT_TTL_SECONDS` para que
@@ -27,6 +27,9 @@ from src.utils.paths import rules_cache_file
 
 REPORT_CLIENT = "Bancolombia"
 SNAPSHOT_TTL_SECONDS = 15 * 60
+# La vista de Reglas IPS informa el total del catálogo, que crece cuando Trend Micro publica
+# reglas: un caché de más de un día se vuelve a descargar.
+RULES_CACHE_MAX_AGE_SECONDS = 24 * 60 * 60
 
 
 @dataclass
@@ -46,11 +49,11 @@ _cached: tuple[float, ConsoleSnapshot] | None = None
 
 def _load_rules(api: TrendMicroClient, client_name: str, needed_ids: set[int]) -> dict:
     path = rules_cache_file(client_name)
-    if path.exists():
+    if path.exists() and time.time() - path.stat().st_mtime < RULES_CACHE_MAX_AGE_SECONDS:
         rules = json.loads(path.read_text(encoding="utf-8"))
         if not needed_ids - {int(k) for k in rules}:
             return rules
-    # Sin caché, o los equipos tienen reglas más nuevas que el caché: se actualiza.
+    # Sin caché, caché viejo, o los equipos tienen reglas más nuevas que el caché: se actualiza.
     return download_rules(api, client_name)
 
 

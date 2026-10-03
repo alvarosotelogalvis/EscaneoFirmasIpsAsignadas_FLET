@@ -17,8 +17,8 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 | 3 | 6 · Versiones del agente | ✅ Hecha | `a2133b8` |
 | 4 | 5 · Sistemas operativos obsoletos | ✅ Hecha | `e70ccf2` |
 | 5 | 8 · Intentos de intrusión | ✅ Hecha | `324bc2a` |
-| 6 | 4 · Top 5 reglas IPS más asignadas | ✅ Hecha | ver `git log` |
-| 7 | 3 · Estado consola – Reglas IPS | ⏳ Siguiente | — |
+| 6 | 4 · Top 5 reglas IPS más asignadas | ✅ Hecha | `68f4458` |
+| 7 | 3 · Estado consola – Reglas IPS | ✅ Hecha | ver `git log` |
 
 Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
 `build(checklist, fecha_inicio, fecha_fin) -> html` y asignarlo como `builder=` en
@@ -59,8 +59,9 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
   - Salen de `src/services/monthly/trend_data.py::get_snapshot()`, con el cliente fijo
     **"Bancolombia"** de "Gestionar clientes" (decisión del usuario). Su consola incluye todas las
     filiales: hay equipos `*.bancoagricola.com`, que son de BAES.
-  - Reglas: del caché `cache/rules_Bancolombia.json`; se descarga si no existe o si los equipos
-    tienen reglas que no están en el caché.
+  - Reglas: del caché `cache/rules_Bancolombia.json`. Se descarga si no existe, si tiene más de un
+    día (la fase 7 informa el total del catálogo, que crece) o si los equipos tienen reglas que no
+    están en el caché.
   - Equipos: `fetch_computers_ips`, la descarga paginada de Vuln. Management, que tarda unos 20 s.
   - Se guarda en memoria 15 min, así que generar las fases 6 y 7 seguidas descarga una sola vez.
   - Es una foto actual de la consola: el periodo solo define el mes del histórico.
@@ -72,14 +73,20 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
   - Corrige el badge "#n", que tapaba el título.
   - Guarda `top5_reglas_asignadas` en el histórico; el original no lo guardaba.
   - Como todas las vistas, el botón "Generar" exige el checklist cargado, aunque esta vista no lo use.
+- **Reglas IPS** (fase 7):
+  - "Usadas" = reglas distintas asignadas a al menos un equipo; "total" = reglas del catálogo. En
+    oct-2026: 2.580 de 9.311 (27,7 %), en línea con lo que daba el portal (sep-2026: 2.578 de 9.311).
+  - Las 3 donas son los últimos 3 meses **con registro de `reglas_ips`**, terminando en el mes del
+    periodo. El original tomaba los 3 últimos meses del histórico de cualquier tipo.
+  - Un mes sin registro se muestra como "Sin datos", no con los valores de ejemplo de la plantilla.
+    Las etiquetas incluyen el año ("Octubre 2026").
+  - Como es una foto actual, generar un mes pasado reemplaza el registro de ese mes con los datos de
+    hoy. Es lo esperado al generar el informe de septiembre a comienzos de octubre.
+  - Para ver los meses anteriores hay que **importar el histórico del portal** ("Importar histórico
+    anterior"). Trae `reglas_ips` de 2026-05 a 2026-09; al 2026-10-02 aún no se había importado en
+    esta máquina.
 
-## Notas para las fases pendientes
-
-### Fase 7 — Estado consola – Reglas IPS
-- Usar `trend_data.get_snapshot()`, igual que la fase 6. No portar `APICloudOne.py` ni
-  `init_background.py`.
-- La dona de 3 meses lee `reglas_ips` de los últimos 3 meses del histórico. El histórico importado
-  ya trae 2026-06 a 2026-08.
+## Pendientes
 
 ### Después de la Fase 7
 - Plantillas sin código en el original (copiadas pero sin portar): 1 Logros y temas de interés,

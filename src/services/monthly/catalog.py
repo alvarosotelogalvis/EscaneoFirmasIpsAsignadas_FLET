@@ -12,6 +12,7 @@ from src.services.monthly.views import (
     intentos_intrusion,
     licencias,
     os_obsoletos,
+    reglas_ips,
     top5_reglas,
     versiones_agentes,
 )
@@ -34,7 +35,7 @@ VIEWS: list[ReportView] = [
     ),
     ReportView(
         "estado_consola_reglas_ips", 3, "Estado consola – Reglas IPS",
-        "Trend Micro · reglas + equipos + histórico", "3EstadoConsolaReglas.html",
+        "Trend Micro (Bancolombia) · reglas + equipos + histórico", reglas_ips.TEMPLATE, builder=reglas_ips.build,
     ),
     ReportView(
         "top5_reglas_asignadas", 4, "Top 5 reglas IPS más asignadas",
