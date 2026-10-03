@@ -15,9 +15,9 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 | 1 | 7 · Licenciamiento y alcanzabilidad | ✅ Hecha | `c8cc382` |
 | 2 | 2 · Estado consola – Equipos | ✅ Hecha | `98f45a4` |
 | 3 | 6 · Versiones del agente | ✅ Hecha | `a2133b8` |
-| 4 | 5 · Sistemas operativos obsoletos | ✅ Hecha | ver `git log` |
-| 5 | 8 · Intentos de intrusión | ⏳ Siguiente | — |
-| 6 | 4 · Top 5 reglas IPS más asignadas | Pendiente | — |
+| 4 | 5 · Sistemas operativos obsoletos | ✅ Hecha | `e70ccf2` |
+| 5 | 8 · Intentos de intrusión | ✅ Hecha | ver `git log` |
+| 6 | 4 · Top 5 reglas IPS más asignadas | ⏳ Siguiente | — |
 | 7 | 3 · Estado consola – Reglas IPS | Pendiente | — |
 
 Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
@@ -44,22 +44,24 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
 - **Sin pandas ni BeautifulSoup**: pip no llega a PyPI por el proxy SSL corporativo. Se usa
   openpyxl (ya instalado) y `html_fill.py` (relleno por `id`).
 - **Equipos**: delta contra el último mes del histórico con ▲ verde / ▼ naranja.
+- **Intentos de intrusión** (fase 5):
+  - Se cuentan todos los eventos de `dbIntrusion` del periodo, no una foto.
+  - Las tarjetas son siempre Bancolombia, BAES y BAM, en orden fijo; una filial sin eventos aparece
+    en 0. El original la ocultaba y ordenaba por total.
+  - **Banistmo**, que también aparece en `dbIntrusion` algunos meses, **no se cuenta**, por decisión
+    del usuario: la plantilla tiene colores solo para 3 tarjetas.
+  - "Intentos con reset" exige Action = "Reset" exacto; "Detect Only: Reset" no cuenta.
+  - El JS de la plantilla se parchea para mostrar 0.0% en vez de NaN% cuando el total es 0.
+  - Dato a tener en cuenta: la gran mayoría de eventos tiene severidad "Severidad desconocida", así
+    que "Críticos y altos" suele salir bajo o en 0 (p. ej. sep-2026: 0 de 513).
 
 ## Notas para las fases pendientes
 
-### Fase 5 — Intentos de intrusión (`8ComponentesIPSV3.html`)
-- Hoja `dbIntrusion`. Aquí **no** se usa una sola foto: cada fila es un evento, se cuentan todos los
-  del periodo.
-- Por filial: total de eventos, cuántos son Critical/High y cuántos Critical/High con Action =
-  "Reset". El original reemplaza `const data = [...]` en el `<script>` de la plantilla y el texto
-  "Periodo actual".
-- La columna de severidad se llama `Serveridad` en el checklist real y `Severidad` en la copia de
-  junio: aceptar ambos nombres.
-
 ### Fases 6 y 7 — Top 5 reglas y Estado consola – Reglas IPS
 - Usan Trend Micro (reglas + computers), no el checklist. Reutilizar el caché de reglas del paso 1
-  (`cache/rules_<cliente>.json`) y `TrendMicroClient.fetch_computers` del cliente Bancolombia; no
-  portar `APICloudOne.py` / `init_background.py`.
+  (`cache/rules_<cliente>.json`) y, para los equipos, `TrendMicroClient.fetch_computers_ips`: es la
+  descarga paginada con solo `intrusionPrevention`, creada para Vuln. Management. El `GET /computers`
+  completo tarda varios minutos con Bancolombia. No portar `APICloudOne.py` / `init_background.py`.
 - El original ignora el periodo y usa el JSON del día; el conteo es "foto actual", así que el
   periodo solo define el mes del histórico.
 - Fase 7 (dona de 3 meses) lee `reglas_ips` de los últimos 3 meses del histórico; por eso va al

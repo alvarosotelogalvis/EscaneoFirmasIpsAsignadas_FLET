@@ -79,7 +79,7 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   bugs (unbounded append, reads not filtered by kind, inconsistent month key); `import_legacy`
   converts the old portal's `historial_kpis.json`.
 - `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`,
-  `os_obsoletos.py`;
+  `os_obsoletos.py`, `intentos_intrusion.py`;
   `views/common.py::FILIALES` is the shared filial/card order). dbComputer holds one full
   inventory snapshot per load date (usually one per month), so views over it use
   `Table.latest_snapshot` inside the period instead of summing every row like the original did. Builders fill the
