@@ -16,9 +16,9 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 | 2 | 2 · Estado consola – Equipos | ✅ Hecha | `98f45a4` |
 | 3 | 6 · Versiones del agente | ✅ Hecha | `a2133b8` |
 | 4 | 5 · Sistemas operativos obsoletos | ✅ Hecha | `e70ccf2` |
-| 5 | 8 · Intentos de intrusión | ✅ Hecha | ver `git log` |
-| 6 | 4 · Top 5 reglas IPS más asignadas | ⏳ Siguiente | — |
-| 7 | 3 · Estado consola – Reglas IPS | Pendiente | — |
+| 5 | 8 · Intentos de intrusión | ✅ Hecha | `324bc2a` |
+| 6 | 4 · Top 5 reglas IPS más asignadas | ✅ Hecha | ver `git log` |
+| 7 | 3 · Estado consola – Reglas IPS | ⏳ Siguiente | — |
 
 Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
 `build(checklist, fecha_inicio, fecha_fin) -> html` y asignarlo como `builder=` en
@@ -55,19 +55,31 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
   - Dato a tener en cuenta: la gran mayoría de eventos tiene severidad "Severidad desconocida", así
     que "Críticos y altos" suele salir bajo o en 0 (p. ej. sep-2026: 0 de 513).
 
+- **Datos de Trend Micro** (fases 6 y 7):
+  - Salen de `src/services/monthly/trend_data.py::get_snapshot()`, con el cliente fijo
+    **"Bancolombia"** de "Gestionar clientes" (decisión del usuario). Su consola incluye todas las
+    filiales: hay equipos `*.bancoagricola.com`, que son de BAES.
+  - Reglas: del caché `cache/rules_Bancolombia.json`; se descarga si no existe o si los equipos
+    tienen reglas que no están en el caché.
+  - Equipos: `fetch_computers_ips`, la descarga paginada de Vuln. Management, que tarda unos 20 s.
+  - Se guarda en memoria 15 min, así que generar las fases 6 y 7 seguidas descarga una sola vez.
+  - Es una foto actual de la consola: el periodo solo define el mes del histórico.
+- **Top 5 reglas** (fase 6):
+  - Cuenta en cuántos equipos está cada regla y desempata por severidad, CVSS e ID. Los empates son
+    comunes: en oct-2026 las 5 primeras tenían 3.484 y 3.483 equipos.
+  - Muestra CVSS -1 como N/A.
+  - Reemplaza los textos de ejemplo de la plantilla (subtítulo y pie) por la fuente real.
+  - Corrige el badge "#n", que tapaba el título.
+  - Guarda `top5_reglas_asignadas` en el histórico; el original no lo guardaba.
+  - Como todas las vistas, el botón "Generar" exige el checklist cargado, aunque esta vista no lo use.
+
 ## Notas para las fases pendientes
 
-### Fases 6 y 7 — Top 5 reglas y Estado consola – Reglas IPS
-- Usan Trend Micro (reglas + computers), no el checklist. Reutilizar el caché de reglas del paso 1
-  (`cache/rules_<cliente>.json`) y, para los equipos, `TrendMicroClient.fetch_computers_ips`: es la
-  descarga paginada con solo `intrusionPrevention`, creada para Vuln. Management. El `GET /computers`
-  completo tarda varios minutos con Bancolombia. No portar `APICloudOne.py` / `init_background.py`.
-- El original ignora el periodo y usa el JSON del día; el conteo es "foto actual", así que el
-  periodo solo define el mes del histórico.
-- Fase 7 (dona de 3 meses) lee `reglas_ips` de los últimos 3 meses del histórico; por eso va al
-  final. El histórico importado ya trae 2026-06 a 2026-08.
-- Las dos necesitan elegir cliente (hoy el módulo no tiene selector): decidir si se toma fijo
-  "Bancolombia" o se agrega un selector.
+### Fase 7 — Estado consola – Reglas IPS
+- Usar `trend_data.get_snapshot()`, igual que la fase 6. No portar `APICloudOne.py` ni
+  `init_background.py`.
+- La dona de 3 meses lee `reglas_ips` de los últimos 3 meses del histórico. El histórico importado
+  ya trae 2026-06 a 2026-08.
 
 ### Después de la Fase 7
 - Plantillas sin código en el original (copiadas pero sin portar): 1 Logros y temas de interés,

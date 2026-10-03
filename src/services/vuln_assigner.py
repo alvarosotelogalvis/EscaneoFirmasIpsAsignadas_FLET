@@ -88,7 +88,9 @@ def _identifier_index(rules: dict) -> dict[str, dict]:
     return {str(rule.get("identifier", "")).strip(): rule for rule in rules.values() if rule.get("identifier")}
 
 
-def _download_rules(api: TrendMicroClient, client_name: str, on_progress, should_cancel) -> dict:
+def download_rules(api: TrendMicroClient, client_name: str, on_progress=None, should_cancel=None) -> dict:
+    """Descarga el catálogo de reglas IPS, lo guarda en cache/rules_<cliente>.json (el mismo caché
+    del paso 1 del Gestor de Firmas) y lo devuelve como {rule_id (str): rule}."""
     rules = api.fetch_intrusion_prevention_rules(on_progress, should_cancel)
     rules_cache_file(client_name).write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
     return {str(k): v for k, v in rules.items()}
@@ -101,7 +103,7 @@ def load_or_download_rules(
     path = rules_cache_file(client_name)
     if not path.exists():
         on_status(f"No hay reglas IPS en caché para {client_name}. Descargándolas, espera por favor...")
-        return _download_rules(api, client_name, on_progress, should_cancel)
+        return download_rules(api, client_name, on_progress, should_cancel)
 
     rules = json.loads(path.read_text(encoding="utf-8"))
     missing = identifiers - set(_identifier_index(rules))
@@ -110,7 +112,7 @@ def load_or_download_rules(
             f"{len(missing)} regla(s) del archivo no están en el caché de {client_name} (pueden ser reglas "
             "nuevas). Actualizando reglas IPS, espera por favor..."
         )
-        return _download_rules(api, client_name, on_progress, should_cancel)
+        return download_rules(api, client_name, on_progress, should_cancel)
     return rules
 
 

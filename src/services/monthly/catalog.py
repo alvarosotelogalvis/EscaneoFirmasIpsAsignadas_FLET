@@ -7,7 +7,14 @@ Cada vista se porta en su propia fase: mientras `builder` sea None, la UI la mue
 from dataclasses import dataclass
 from typing import Callable
 
-from src.services.monthly.views import equipos, intentos_intrusion, licencias, os_obsoletos, versiones_agentes
+from src.services.monthly.views import (
+    equipos,
+    intentos_intrusion,
+    licencias,
+    os_obsoletos,
+    top5_reglas,
+    versiones_agentes,
+)
 
 
 @dataclass(frozen=True)
@@ -31,7 +38,7 @@ VIEWS: list[ReportView] = [
     ),
     ReportView(
         "top5_reglas_asignadas", 4, "Top 5 reglas IPS más asignadas",
-        "Trend Micro · reglas + equipos", "4Top5ReglasMayorProteccionv3.html",
+        "Trend Micro (Bancolombia) · reglas + equipos", top5_reglas.TEMPLATE, builder=top5_reglas.build,
     ),
     ReportView(
         "os_obsoletos", 5, "Sistemas operativos obsoletos",
