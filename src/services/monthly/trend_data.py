@@ -57,6 +57,32 @@ def _load_rules(api: TrendMicroClient, client_name: str, needed_ids: set[int]) -
     return download_rules(api, client_name)
 
 
+def _report_client():
+    client = ClientStore.load().get(REPORT_CLIENT)
+    if client is None:
+        raise ValueError(
+            f"Esta vista consulta Trend Micro con el cliente '{REPORT_CLIENT}', que no está configurado. "
+            "Agrégalo en Configuración → Gestionar clientes."
+        )
+    return client
+
+
+def get_rules_catalog() -> dict:
+    """Solo el catálogo de reglas {rule_id: rule} (para nombres y descripciones), sin descargar
+    equipos: el caché si existe, aunque sea viejo (las descripciones no cambian), o se descarga."""
+    with _lock:
+        if _cached:
+            return _cached[1].rules
+        client = _report_client()
+        path = rules_cache_file(client.name)
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+        try:
+            return download_rules(TrendMicroClient(client.api_key, client.region), client.name)
+        except (TrendMicroApiError, requests.RequestException) as ex:
+            raise ValueError(f"No se pudo descargar el catálogo de reglas de '{client.name}': {ex}") from ex
+
+
 def get_snapshot() -> ConsoleSnapshot:
     """Reglas + equipos de `REPORT_CLIENT`. Levanta ValueError con un mensaje para el usuario si
     el cliente no está configurado o Trend Micro no responde."""
@@ -65,12 +91,7 @@ def get_snapshot() -> ConsoleSnapshot:
         if _cached and time.monotonic() - _cached[0] < SNAPSHOT_TTL_SECONDS:
             return _cached[1]
 
-        client = ClientStore.load().get(REPORT_CLIENT)
-        if client is None:
-            raise ValueError(
-                f"Esta vista consulta Trend Micro con el cliente '{REPORT_CLIENT}', que no está configurado. "
-                "Agrégalo en Configuración → Gestionar clientes."
-            )
+        client = _report_client()
         api = TrendMicroClient(client.api_key, client.region)
         try:
             computers = api.fetch_computers_ips()

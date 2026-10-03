@@ -7,6 +7,48 @@ El portal original es solo referencia: no se importa ni se modifica.
 Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la sección
 "Informe mensual" de [CLAUDE.md](../CLAUDE.md) y de [README.md](../README.md).
 
+## Dónde vamos (2026-10-02) — leer primero al retomar
+
+**Estado de git**
+- `master` (`f97e2c2`) tiene las 7 vistas del portal, la revisión de datos en todas y el histórico
+  compartido en SharePoint. Todo está probado por el usuario.
+- La rama de trabajo es **`informe-vistas-9-11`**, creada desde `master`. Tiene **la vista 9 sin
+  commit** (`top5_eventos.py`, `intrusion_common.py`, `trend_data.get_rules_catalog`, `catalog.py`,
+  este documento y CLAUDE.md).
+- Antes de seguir, el usuario debe probar la vista 9 (periodo 2026-08-01 a 2026-08-31). Si la
+  aprueba: commit de la vista 9 en esa rama.
+
+**Siguientes pasos, en orden**
+1. **Vista 10 · Top equipos con más intentos** (`10TopEquiposMasIntentosFilialesv2.html`). Primero
+   leer la plantilla y mostrarle al usuario qué espera.
+   - Datos: `dbIntrusion`, columna **Maquina** (nombre corto) o **Computer** (FQDN, a veces con un
+     sufijo como "(Lotus Notes)"), agrupada por filial.
+   - Ago-2026: `vsr-bamnet` (BAM) 484, `SBMDEBAN09` (Bancolombia) 412, `SBSSAAZPROXI01` 100.
+   - Reutilizar `intrusion_common.period_events`.
+2. **Vista 11 · CVEs con más intentos** (`11CvesMasIntentosv3.html`).
+   - El CVE viene dentro de Reason solo en algunas reglas, p. ej. "(CVE-2021-44228)". Es mejor
+     cruzar el identifier con el catálogo (`get_rules_catalog`, campo `CVE`, que es una lista).
+   - Los eventos genéricos no tienen CVE: decidir con el usuario si se excluyen. En jun y jul-2026
+     no hubo ningún evento con regla, así que esos meses saldrían vacíos.
+3. Cuando el usuario apruebe las vistas 9, 10 y 11: merge fast-forward de `informe-vistas-9-11` a
+   `master` y borrar la rama.
+4. Después: **vista 1 · Logros y temas de interés** y **vista 12 · Riesgos relevantes**. Son de
+   texto libre o mixto: primero leer las plantillas y acordar con el usuario cómo se escribe ese
+   contenido en la app.
+5. Pendiente aparte: leer el checklist desde SharePoint vía Graph. Requiere un permiso nuevo en Azure.
+
+**Forma de trabajo acordada con el usuario**
+- Una vista por fase, en una rama: implementar, probar con el checklist real, mostrar resultados y
+  captura, y hacer commit solo cuando el usuario la apruebe. Al final, un solo merge fast-forward a
+  `master`.
+- Cada vista nueva se hace revisable desde el inicio: `prepare`/`render`, registrada en `catalog.py`
+  con `_ported`.
+- **Probar sin tocar el histórico compartido.** En los scripts de prueba, redirigir
+  `history.history_file`, `history.LEGACY_HISTORY_PATH` e `history.local_history_file` a una carpeta
+  temporal. Si no, se escribe en el archivo real de SharePoint (pasó una vez y se limpió).
+- Para revisar el HTML: Edge sin ventana (`msedge --headless=new --screenshot=...`). Las plantillas
+  originales suelen tener detalles de CSS que hay que corregir.
+
 ## Avance
 
 | Fase | Vista (n° de diapositiva) | Estado | Commit |
@@ -18,11 +60,20 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 | 4 | 5 · Sistemas operativos obsoletos | ✅ Hecha | `e70ccf2` |
 | 5 | 8 · Intentos de intrusión | ✅ Hecha | `324bc2a` |
 | 6 | 4 · Top 5 reglas IPS más asignadas | ✅ Hecha | `68f4458` |
-| 7 | 3 · Estado consola – Reglas IPS | ✅ Hecha | ver `git log` |
+| 7 | 3 · Estado consola – Reglas IPS | ✅ Hecha | `b59e722` |
+| 8 | 9 · Top 5 reglas IPS con más eventos (sin código en el portal) | 🧪 Hecha, en prueba del usuario | sin commit (rama `informe-vistas-9-11`) |
+| 9 | 10 · Top equipos con más intentos (sin código en el portal) | ⏳ Siguiente | — |
+| 10 | 11 · CVEs con más intentos (sin código en el portal) | Pendiente | — |
+| 11 | 1 · Logros y temas de interés (texto libre) | Pendiente | — |
+| 12 | 12 · Riesgos relevantes (texto libre o mixto) | Pendiente | — |
+| — | Revisión de datos en todas las vistas + histórico compartido en SharePoint | ✅ Hecha | `870a471`, `c8f5ae0`, `f97e2c2` |
 
-Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
-`build(checklist, fecha_inicio, fecha_fin) -> html` y asignarlo como `builder=` en
-`src/services/monthly/catalog.py`. Con eso la UI deja de mostrarla como "Pronto".
+Para portar una vista:
+1. Crear `src/services/monthly/views/<vista>.py` con `TEMPLATE`, `prepare(checklist, inicio, fin) ->
+   ViewReview`, `render(review, inicio, fin) -> html` y `build = render(prepare(...))`.
+2. Registrarla en `src/services/monthly/catalog.py` con `_ported(...)`.
+
+Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
 
 ## Decisiones tomadas
 
@@ -93,6 +144,20 @@ Para portar una vista: crear `src/services/monthly/views/<vista>.py` con
   - Los meses anteriores salen del histórico compartido, que ya trae `reglas_ips` de 2026-05 a
     2026-09 desde el portal.
 
+- **Top 5 reglas con más eventos** (fase 8, vista 9; el portal tenía la plantilla pero no el código):
+  - Cuenta los eventos de `dbIntrusion` del periodo por motivo (columna Reason), solo de Bancolombia,
+    BAES y BAM. La lectura es común a las vistas 9–11: `views/intrusion_common.py`.
+  - **Los eventos genéricos del motor IPS cuentan como un motivo más** (decisión del usuario). Llevan
+    ID "Genérico" y una descripción en español. "Invalid Traversal" o "URI Path Depth Exceeded" son
+    la mayoría: jun y jul-2026 no tuvieron ningún evento de una regla numerada.
+  - La descripción de una regla es la del catálogo de Trend Micro, en inglés y recortada a 160
+    caracteres (decisión del usuario); se puede reescribir en la revisión. El catálogo sale del caché,
+    sin descargar equipos (`trend_data.get_rules_catalog`).
+  - El % es sobre el total de eventos del periodo, que también se puede corregir. Hay 5 motivos de
+    reserva.
+  - Se corrigió el CSS de la plantilla, que cortaba el contenido de las tarjetas.
+  - Guarda `top5_eventos_ips` en el histórico.
+
 ## Revisión de datos antes de generar
 
 Al pulsar **Generar**, se abre el diálogo "Revisar datos" con los valores que mostrará la vista. Ahí
@@ -127,11 +192,9 @@ posiciones fijas para las 3.
 | 6 · Versiones del agente | Actualizados, desactualizados (por filial) | Totales y proporciones de la dona |
 | 7 · Licencias | Cantidad, usadas (por filial) | % usado (degradado) |
 | 8 · Intentos de intrusión | Total, críticos y altos, con reset (por filial) | % de cada tarjeta |
+| 9 · Top 5 con más eventos | ID, nombre, descripción, eventos; quitar motivos; total del periodo | % y barra de cada tarjeta, orden. 5 motivos de reserva |
 
 ## Pendientes
 
-### Después de la Fase 7
-- Plantillas sin código en el original (copiadas pero sin portar): 1 Logros y temas de interés,
-  9 Top 5 reglas IPS con más eventos, 10 Top equipos con más intentos, 11 CVEs con más intentos,
-  12 Riesgos relevantes.
-- Lectura del checklist desde SharePoint vía Graph.
+Ver "Dónde vamos" al inicio: vistas 10, 11, 1 y 12, y la lectura del checklist desde SharePoint vía
+Graph.

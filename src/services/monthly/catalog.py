@@ -13,6 +13,7 @@ from src.services.monthly.views import (
     licencias,
     os_obsoletos,
     reglas_ips,
+    top5_eventos,
     top5_reglas,
     versiones_agentes,
 )
@@ -62,4 +63,8 @@ VIEWS: list[ReportView] = [
     _ported(versiones_agentes, "versiones_agentes", 6, "Versiones del agente", "Checklist · dbComputer"),
     _ported(licencias, "licencias", 7, "Licenciamiento y alcanzabilidad", "Checklist · 1. Informe mensual"),
     _ported(intentos_intrusion, "intentos_intrusion", 8, "Intentos de intrusión", "Checklist · dbIntrusion"),
+    _ported(
+        top5_eventos, "top5_eventos_ips", 9, "Top 5 reglas IPS con más eventos",
+        "Checklist · dbIntrusion + catálogo de reglas",
+    ),
 ]

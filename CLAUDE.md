@@ -88,7 +88,9 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
     re-reads the file right before saving and goes through a temp file + `os.replace`, with retries
     while OneDrive holds a lock.
 - `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`,
-  `os_obsoletos.py`, `intentos_intrusion.py`, `top5_reglas.py`, `reglas_ips.py`; views that need Trend
+  `os_obsoletos.py`, `intentos_intrusion.py`, `top5_reglas.py`, `reglas_ips.py`, `top5_eventos.py`;
+  event-based views share `intrusion_common.py` (period filter + parsing of dbIntrusion's
+  "Reason": a rule "<7-digit identifier> - <name>" or a generic IPS-engine event); views that need Trend
   Micro data instead of the checklist get it from `trend_data.py::get_snapshot()` — fixed client
   "Bancolombia", rules from its cache (re-downloaded if older than a day), computers via
   `fetch_computers_ips`, kept in memory 15 min;
