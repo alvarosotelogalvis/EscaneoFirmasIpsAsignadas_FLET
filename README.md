@@ -148,7 +148,10 @@ Módulo del menú lateral para **asignar reglas IPS de forma masiva** a partir d
    pregunta si usarlas) y avisa de lo que no exista;
    esas filas se omiten.
 4. **Asignar reglas IPS**: pide confirmar el nombre del cliente y agrega las reglas que falten,
-   equipo por equipo en lotes, con reintentos automáticos. Se puede cancelar.
+   equipo por equipo en lotes, con reintentos automáticos. Se puede cancelar. La API key del cliente
+   (en "Gestionar clientes") debe tener **permisos para hacer cambios en la consola de Trend Vision
+   One**; el diálogo de confirmación lo recuerda. Con una de solo lectura, Trend Micro rechaza la
+   asignación en el primer equipo y no se cambia nada.
 5. **Verificar reglas asignadas en equipos**: no cambia nada; revisa si cada equipo del CSV ya
    tiene su regla. Para verificar más tarde, se vuelve a cargar el mismo archivo.
 

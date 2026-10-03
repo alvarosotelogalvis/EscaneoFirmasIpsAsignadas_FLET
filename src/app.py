@@ -321,7 +321,9 @@ class AppController:
             ),
             (
                 "Asigna las reglas",
-                "Botón 'Asignar reglas IPS': confirma en el diálogo que el cliente es el correcto. Se omiten "
+                "Botón 'Asignar reglas IPS': confirma en el diálogo que el cliente es el correcto. La API key "
+                "de ese cliente debe tener permisos para hacer cambios en la consola de Trend Vision One; con "
+                "una de solo lectura, la asignación se rechaza y no se cambia nada. Se omiten "
                 "las reglas que el equipo ya tiene y el resto se envía equipo por equipo, con reintentos "
                 "automáticos ante fallos de red. Puedes cancelar en cualquier momento.",
             ),

@@ -752,6 +752,25 @@ class VulnManagementView:
                         padding=ft.Padding.symmetric(horizontal=12, vertical=8),
                     ),
                     *[ft.Text(line, size=12, selectable=True) for line in lines],
+                    ft.Container(
+                        content=ft.Row(
+                            spacing=8,
+                            vertical_alignment=ft.CrossAxisAlignment.START,
+                            controls=[
+                                ft.Icon(ft.Icons.KEY_OUTLINED, size=18, color=theme.WARNING),
+                                ft.Text(
+                                    f"La API key configurada para {client.name} debe tener permisos para hacer "
+                                    "cambios en la consola de Trend Vision One (asignar reglas de Intrusion "
+                                    "Prevention a los equipos). Con una API key de solo lectura, Trend Micro "
+                                    "rechaza la asignación y no se cambia nada.",
+                                    size=12, selectable=True, expand=True,
+                                ),
+                            ],
+                        ),
+                        bgcolor=ft.Colors.with_opacity(0.08, theme.WARNING),
+                        border_radius=8,
+                        padding=ft.Padding.symmetric(horizontal=10, vertical=8),
+                    ),
                     ft.Text(
                         "Este cambio se aplica directamente en la consola de Trend Micro del cliente.",
                         size=12, color=theme.WARNING, selectable=True,
