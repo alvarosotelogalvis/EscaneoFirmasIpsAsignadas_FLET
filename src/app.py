@@ -4,12 +4,14 @@ import asyncio
 import json
 import os
 import threading
+from datetime import datetime
 
 import flet as ft
 
 from src import theme
 from src.auth_config import AuthConfig
 from src.config import ClientStore
+from src.services.data_freshness import file_time, is_today, today_file_time
 from src.services.recommendations_scanner import ScanCancelled, scan_recommendations
 from src.services.report_builder import (
     build_groups_report,
@@ -21,6 +23,7 @@ from src.services.trendmicro_api import OperationCancelled, TrendMicroApiError, 
 from src.services.vuln_csv_loader import EXPECTED_HEADERS as VULN_CSV_HEADERS
 from src.ui.auth_config_dialog import open_auth_config_dialog
 from src.ui.clients_dialog import open_clients_dialog
+from src.ui.fresh_data_dialog import ask_use_today_data
 from src.ui.components import menu_item, role_chip, section_card, side_menu, stat_tile, step_badge
 from src.ui.log_panel import LogPanel
 from src.ui.login_view import LoginView
@@ -50,8 +53,11 @@ class AppController:
         self.is_admin = auth_config.is_admin(current_user_email)
         self.store = ClientStore.load()
         self.selected_client_name: str | None = None
+        # Solo cachés de hoy (src/services/data_freshness.py): los de días anteriores no se cargan.
         self.rules_cache: dict | None = None
+        self.rules_cache_time: datetime | None = None
         self.groups_cache: dict | None = None
+        self.groups_cache_time: datetime | None = None
         self.recommendations_cache: dict | None = None
         self.last_report_path = None
         self._active_task: "asyncio.Future | None" = None
@@ -204,14 +210,14 @@ class AppController:
         self._active_module = module
         if module == "informe":
             if self.monthly_view is None:
-                self.monthly_view = MonthlyReportView(self.page, self.log_panel)
+                self.monthly_view = MonthlyReportView(self.page, self.log_panel, self.store)
                 self._monthly_panel = self.monthly_view.build()
             self._module_container.content = self._monthly_panel
             # Actividad (expand=11) queda al 80% de su ancho en Firmas: 11/25 = 44% vs 11/20 = 55%.
             self._module_container.expand = 14
         elif module == "vuln":
             if self.vuln_view is None:
-                self.vuln_view = VulnManagementView(self.page, self.log_panel, self.store)
+                self.vuln_view = VulnManagementView(self.page, self.log_panel, self.store, self.current_user_email)
                 self._vuln_panel = self.vuln_view.build()
             self._module_container.content = self._vuln_panel
             self._module_container.expand = 14
@@ -265,8 +271,9 @@ class AppController:
             (
                 "Actualiza las reglas IPS",
                 "Botón '1. Actualizar reglas IPS': descarga y guarda en caché todas las reglas "
-                "de Intrusion Prevention de Trend Micro Cloud One. Es el único paso obligatorio "
-                "antes de generar cualquier reporte.",
+                "de Intrusion Prevention de Trend Micro Cloud One. Los reportes siempre usan datos "
+                "del día: si las reglas (o los grupos) en caché no son de hoy, los pasos 3 y 4 las "
+                "descargan solos; si son de hoy, preguntan si usarlas o descargarlas de nuevo.",
             ),
             (
                 "Actualiza grupos / filiales (opcional)",
@@ -572,8 +579,8 @@ class AppController:
             self.status_text.value = status
         self.btn_rules.disabled = busy
         self.btn_groups.disabled = busy
-        self.btn_report.disabled = busy or self.rules_cache is None
-        self.btn_recommendations.disabled = busy or self.rules_cache is None
+        self.btn_report.disabled = busy or not self.selected_client_name
+        self.btn_recommendations.disabled = busy or not self.selected_client_name
         self.resume_field.disabled = busy
         if not busy:
             self._active_task = None
@@ -600,34 +607,45 @@ class AppController:
         ]
         self.page.update()
 
-    def _try_load_caches(self):
+    def _try_load_caches(self) -> list[str]:
+        """Carga los cachés del cliente que sean de hoy. Devuelve avisos de los que se ignoraron por
+        ser de días anteriores (los datos de Trend Micro siempre deben ser del día)."""
+        self.rules_cache = self.groups_cache = self.recommendations_cache = None
+        self.rules_cache_time = self.groups_cache_time = None
+        self.resume_field.value = "0"
         client = self._current_client()
         if not client:
-            self.rules_cache = None
-            self.groups_cache = None
-            self.recommendations_cache = None
-            self.resume_field.value = "0"
-            return
-        rules_path = rules_cache_file(client.name)
-        groups_path = groups_cache_file(client.name)
-        recommendations_path = recommendations_cache_file(client.name)
-        self.rules_cache = json.loads(rules_path.read_text(encoding="utf-8")) if rules_path.exists() else None
-        self.groups_cache = json.loads(groups_path.read_text(encoding="utf-8")) if groups_path.exists() else None
-        self.recommendations_cache = (
-            json.loads(recommendations_path.read_text(encoding="utf-8")) if recommendations_path.exists() else None
+            return []
+        ignored = []
+
+        def load_today(path, label):
+            moment = today_file_time(path)
+            if moment:
+                return json.loads(path.read_text(encoding="utf-8")), moment
+            if path.exists():
+                ignored.append(f"{label} en caché son del {file_time(path):%d/%m/%Y}: no se usan.")
+            return None, None
+
+        self.rules_cache, self.rules_cache_time = load_today(rules_cache_file(client.name), "Las reglas IPS")
+        self.groups_cache, self.groups_cache_time = load_today(groups_cache_file(client.name), "Los grupos/filiales")
+        self.recommendations_cache, _ = load_today(
+            recommendations_cache_file(client.name), "Los datos del escaneo de recomendaciones a medias"
         )
         self.resume_field.value = (
             str(self.recommendations_cache["last_position"]) if self.recommendations_cache else "0"
         )
+        return ignored
 
     # ------------------------------------------------------------ actions
 
     def _on_client_change(self, e):
         self.selected_client_name = self.client_dropdown.value
-        self._try_load_caches()
-        self.btn_report.disabled = self.rules_cache is None
-        self.btn_recommendations.disabled = self.rules_cache is None
+        ignored = self._try_load_caches()
+        self.btn_report.disabled = not self.selected_client_name
+        self.btn_recommendations.disabled = not self.selected_client_name
         self.log_panel.log(f"Cliente seleccionado: {self.selected_client_name}", "info")
+        for message in ignored:
+            self.log_panel.log(f"{message} Se consultarán de nuevo en Trend Micro cuando se necesiten.", "info")
         self._refresh_stats()
 
     def _open_clients(self, e):
@@ -635,6 +653,8 @@ class AppController:
             self.client_dropdown.options = [ft.dropdown.Option(name) for name in self.store.names()]
             if self.vuln_view is not None:
                 self.vuln_view.refresh_clients()
+            if self.monthly_view is not None:
+                self.monthly_view.refresh_clients()
             self.page.update()
 
         open_clients_dialog(self.page, self.store, on_change)
@@ -685,17 +705,7 @@ class AppController:
         self._set_busy(True, "Descargando reglas IPS desde Trend Micro...")
         self.log_panel.log(f"Iniciando descarga de reglas para '{client.name}'...", "info")
         try:
-            api = TrendMicroClient(client.api_key, client.region)
-
-            def progress_cb(count):
-                self.status_text.value = f"Reglas descargadas hasta ahora: {count}"
-                self.page.update()
-
-            rules = await asyncio.to_thread(
-                api.fetch_intrusion_prevention_rules, progress_cb, self._cancel_event.is_set
-            )
-            rules_cache_file(client.name).write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
-            self.rules_cache = {str(k): v for k, v in rules.items()}
+            rules = await self._download_rules(client, TrendMicroClient(client.api_key, client.region))
             self.log_panel.log(f"Se generaron {len(rules)} reglas para '{client.name}'.", "success")
             self._set_busy(False, f"Reglas actualizadas: {len(rules)}")
         except OperationCancelled:
@@ -714,6 +724,61 @@ class AppController:
         finally:
             self._refresh_stats()
 
+    async def _download_rules(self, client, api: TrendMicroClient) -> dict:
+        def progress_cb(count):
+            self.status_text.value = f"Reglas descargadas hasta ahora: {count}"
+            self.page.update()
+
+        rules = await asyncio.to_thread(api.fetch_intrusion_prevention_rules, progress_cb, self._cancel_event.is_set)
+        rules_cache_file(client.name).write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
+        self.rules_cache = {str(k): v for k, v in rules.items()}
+        self.rules_cache_time = datetime.now()
+        return rules
+
+    async def _download_groups(self, client, api: TrendMicroClient) -> list:
+        groups = await asyncio.to_thread(api.fetch_computer_groups)
+        groups_by_id = {g.get("ID"): g.get("name", "") for g in groups}
+        groups_cache_file(client.name).write_text(json.dumps(groups_by_id, indent=2, ensure_ascii=False), encoding="utf-8")
+        self.groups_cache = groups_by_id
+        self.groups_cache_time = datetime.now()
+        return groups
+
+    async def _choose_cache_refresh(self, client) -> tuple[bool, bool] | None:
+        """Antes de los pasos 3 y 4: qué cachés hay que descargar, (reglas, grupos), o None si el
+        usuario canceló. Lo que no sea de hoy se descarga sin preguntar; si hay datos de hoy, se
+        pregunta si usarlos. Los grupos son opcionales: solo se tocan si el cliente ya los usaba."""
+        groups_used = groups_cache_file(client.name).exists()
+        rules_today = self.rules_cache is not None and is_today(self.rules_cache_time)
+        groups_today = groups_used and self.groups_cache is not None and is_today(self.groups_cache_time)
+
+        today = []
+        if rules_today:
+            today.append(("las reglas IPS", self.rules_cache_time))
+        if groups_today:
+            today.append(("los grupos/filiales", self.groups_cache_time))
+        refresh = False
+        if today:
+            what = " y ".join(label for label, _ in today) + f" de {client.name}"
+            refresh = await ask_use_today_data(self.page, what, min(t for _, t in today), "uno o dos minutos")
+            if refresh is None:
+                return None
+        return (refresh or not rules_today, groups_used and (refresh or not groups_today))
+
+    async def _refresh_caches(self, client, api: TrendMicroClient, rules: bool, groups: bool) -> None:
+        if rules:
+            self.status_text.value = "Descargando las reglas IPS de hoy..."
+            self.page.update()
+            self.log_panel.log(f"Descargando las reglas IPS de '{client.name}' (datos del día)...", "info")
+            count = len(await self._download_rules(client, api))
+            self.log_panel.log(f"Reglas IPS actualizadas: {count}.", "info")
+        elif self.rules_cache_time:
+            self.log_panel.log(f"Se usan las reglas IPS de hoy ({self.rules_cache_time:%H:%M}).", "info")
+        if groups:
+            self.log_panel.log(f"Descargando los grupos/filiales de '{client.name}' (datos del día)...", "info")
+            count = len(await self._download_groups(client, api))
+            self.log_panel.log(f"Grupos/filiales actualizados: {count}.", "info")
+        self._refresh_stats()
+
     def _on_generate_groups(self, e):
         self._cancel_event.clear()
         self._active_task = self.page.run_task(self._generate_groups_async)
@@ -727,11 +792,7 @@ class AppController:
         self._set_busy(True, "Descargando grupos / filiales...")
         self.log_panel.log(f"Iniciando descarga de grupos/filiales para '{client.name}'...", "info")
         try:
-            api = TrendMicroClient(client.api_key, client.region)
-            groups = await asyncio.to_thread(api.fetch_computer_groups)
-            groups_by_id = {g.get("ID"): g.get("name", "") for g in groups}
-            groups_cache_file(client.name).write_text(json.dumps(groups_by_id, indent=2, ensure_ascii=False), encoding="utf-8")
-            self.groups_cache = groups_by_id
+            groups = await self._download_groups(client, TrendMicroClient(client.api_key, client.region))
 
             output_path = output_dir() / timestamped_filename(f"Filiales_{client.name}")
             await asyncio.to_thread(build_groups_report, groups, output_path)
@@ -760,14 +821,18 @@ class AppController:
         if not client:
             self._notify("Debe seleccionar un cliente.")
             return
-        if not self.rules_cache:
-            self._notify("Debe actualizar las reglas IPS antes de generar el reporte.")
+        refresh = await self._choose_cache_refresh(client)
+        if refresh is None:
+            self.log_panel.log("Generación del reporte de firmas cancelada.", "warning")
             return
 
         self._set_busy(True, "Descargando equipos y generando el reporte...")
         self.log_panel.log(f"Iniciando generación de reporte para '{client.name}'...", "info")
         try:
             api = TrendMicroClient(client.api_key, client.region)
+            await self._refresh_caches(client, api, *refresh)
+            self.status_text.value = "Descargando equipos y generando el reporte..."
+            self.page.update()
             computers = await asyncio.to_thread(api.fetch_computers)
             self.log_panel.log(f"Se obtuvieron {len(computers)} equipos.", "info")
 
@@ -806,8 +871,9 @@ class AppController:
         if not client:
             self._notify("Debe seleccionar un cliente.")
             return
-        if not self.rules_cache:
-            self._notify("Debe actualizar las reglas IPS antes de generar el reporte de recomendaciones.")
+        refresh = await self._choose_cache_refresh(client)
+        if refresh is None:
+            self.log_panel.log("Generación del reporte de recomendaciones cancelada.", "warning")
             return
 
         try:
@@ -828,6 +894,9 @@ class AppController:
         )
         try:
             api = TrendMicroClient(client.api_key, client.region)
+            await self._refresh_caches(client, api, *refresh)
+            self.status_text.value = "Descargando equipos para el escaneo de recomendaciones..."
+            self.page.update()
             computers = await asyncio.to_thread(api.fetch_computers)
 
             if start_index > 0 and self.recommendations_cache:

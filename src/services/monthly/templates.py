@@ -23,10 +23,11 @@ def read_template(name: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def save_view(html: str, view_key: str, start: date, end: date) -> Path:
-    """Guarda la vista generada como <vista>_<inicio>_a_<fin>_<HH-MM-SS>.html en output/informe_mensual/."""
+def save_view(html: str, view_key: str, start: date, end: date, client: str) -> Path:
+    """Guarda la vista generada como <cliente>_<vista>_<inicio>_a_<fin>_<HH-MM-SS>.html en output/informe_mensual/."""
     stamp = datetime.now().strftime("%H-%M-%S")
-    path = monthly_output_dir() / f"{view_key}_{start.isoformat()}_a_{end.isoformat()}_{stamp}.html"
+    safe_client = "".join(c if c.isalnum() else "_" for c in client)
+    path = monthly_output_dir() / f"{safe_client}_{view_key}_{start.isoformat()}_a_{end.isoformat()}_{stamp}.html"
     path.write_text(html, encoding="utf-8")
     return path
 

@@ -91,6 +91,7 @@ class ViewReview:
     title: str
     tables: list[ReviewTable]
     context: dict = field(default_factory=dict)  # datos no editables que necesita render()
+    client: str = ""  # cliente objetivo (lo pone catalog._ported); render() lo usa para el histórico
     note: str = ""  # aclaración general para el diálogo
 
     def table(self, key: str) -> ReviewTable:

@@ -22,6 +22,7 @@ import json
 import re
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
@@ -86,7 +87,7 @@ def _payload(tables: dict[str, list[dict]]) -> dict:
     }
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
     table = ReviewTable(
         key="filiales",
         title="Intentos de intrusión por filial",
@@ -119,9 +120,5 @@ def render(review: ViewReview, start: date, end: date) -> str:
         doc = doc.replace(old, new, 1)
     doc = doc.replace("Periodo actual", f"Periodo: {start.isoformat()} al {end.isoformat()}", 1)
 
-    history.record("intentos_intrusion", start, end, history_data(review, _payload))
+    history.record("intentos_intrusion", start, end, history_data(review, _payload), client=review.client)
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

@@ -1,9 +1,10 @@
 """Asignación y verificación de reglas IPS a partir del CSV del módulo Análisis Vuln. Management.
 
 Flujo (lo orquesta src/ui/vuln_management_view.py):
-1. `load_or_download_rules`: catálogo de reglas del cliente, desde cache/rules_<cliente>.json o
-   descargándolo si no existe (y se vuelve a descargar si el CSV trae identifiers que el caché no
-   conoce, porque suelen ser reglas publicadas después de la última actualización).
+1. `load_or_download_rules`: catálogo de reglas del cliente, desde cache/rules_<cliente>.json solo
+   si es de hoy (ver src/services/data_freshness.py) y el usuario eligió usarlo; si no, se descarga.
+   También se descarga si el CSV trae identifiers que el caché no conoce (suelen ser reglas
+   publicadas después de la última actualización).
 2. `resolve`: cruza cada fila con el catálogo (identifier -> ID interno) y con los equipos
    descargados en ese momento (hostname, sin distinguir mayúsculas), y marca qué ya está asignado.
    Es todo lo que necesita la verificación; no cambia nada en la consola.
@@ -15,6 +16,8 @@ alcanzó a asignarse sale como "Ya asignada" (la API solo agrega reglas, repetir
 
 import json
 from dataclasses import dataclass, field
+
+from src.services.data_freshness import file_time, today_file_time
 
 from src.services.trendmicro_api import (
     ASSIGN_BATCH_SIZE,
@@ -97,12 +100,23 @@ def download_rules(api: TrendMicroClient, client_name: str, on_progress=None, sh
 
 
 def load_or_download_rules(
-    api: TrendMicroClient, client_name: str, identifiers: set[str], on_status, on_progress=None, should_cancel=None
+    api: TrendMicroClient, client_name: str, identifiers: set[str], on_status, on_progress=None, should_cancel=None,
+    force: bool = False,
 ) -> dict:
-    """Devuelve el catálogo {rule_id: rule}. `on_status(msg)` informa por qué se está descargando."""
+    """Devuelve el catálogo {rule_id: rule}. `on_status(msg)` informa por qué se está descargando.
+    Solo usa el caché si es de hoy y no se pidió `force` (datos frescos)."""
     path = rules_cache_file(client_name)
+    if force:
+        on_status(f"Descargando las reglas IPS de {client_name}, espera por favor...")
+        return download_rules(api, client_name, on_progress, should_cancel)
     if not path.exists():
         on_status(f"No hay reglas IPS en caché para {client_name}. Descargándolas, espera por favor...")
+        return download_rules(api, client_name, on_progress, should_cancel)
+    if not today_file_time(path):
+        on_status(
+            f"Las reglas IPS en caché de {client_name} son del {file_time(path):%d/%m/%Y}, no de hoy. "
+            "Descargándolas, espera por favor..."
+        )
         return download_rules(api, client_name, on_progress, should_cancel)
 
     rules = json.loads(path.read_text(encoding="utf-8"))

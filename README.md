@@ -26,7 +26,7 @@ EscaneoFirmasIpsAsignadas_FLET/
 │   ├── clients.json            # Clientes reales (NO se versiona, texto plano)
 │   ├── auth_config.example.json # Plantilla de ejemplo (sí se versiona)
 │   ├── auth_config.json        # Credenciales del tenant + lista blanca (NO se versiona, texto plano)
-│   └── monthly_report.json     # Ruta local al checklist del informe mensual (NO se versiona)
+│   └── monthly_report.json     # Preferencias locales del informe mensual (NO se versiona)
 ├── assets/                     # Logos del encabezado + informe_mensual/plantillas/ (HTML de las vistas)
 ├── cache/                      # rules_<cliente>.json / groups_<cliente>.json / informe_mensual/ (generado)
 ├── output/                     # Reportes .xlsx generados + informe_mensual/*.html (generado)
@@ -75,7 +75,9 @@ python main.py
    vivía hardcodeado en el código fuente.
 2. Selecciona el cliente en el desplegable.
 3. **1. Actualizar reglas IPS**: descarga y cachea todas las reglas de Intrusion Prevention
-   (paginado automático).
+   (paginado automático). Los reportes siempre usan datos de Trend Micro **del día**: si las
+   reglas o los grupos en caché son de otro día, los pasos 3 y 4 los descargan solos; si son de
+   hoy, preguntan si usarlos o consultarlos de nuevo. Esto aplica en toda la app.
 4. **2. Actualizar grupos / filiales** (opcional): descarga los grupos de cómputo para que el
    reporte final incluya el nombre de la filial, no solo el `groupID` numérico.
 5. **3. Generar reporte de firmas**: descarga los equipos y cruza cada uno con sus reglas
@@ -90,23 +92,24 @@ mensual SWP (`ProyNuevoInformeMensualSWP`). Cada vista se genera por separado a 
 plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador; el HTML queda en
 `output/informe_mensual/`.
 
-1. **Datos de origen**: por defecto se usa la misma ruta que el portal original, la biblioteca de
-   SharePoint sincronizada por OneDrive:
-   `%USERPROFILE%\Interlan\Linea TrendMicro - Key_pass\AlvaroSotelo\PYTHON_AutInformeMensualWSPBancolombia\Checklist CWS Global.xlsx`,
-   y el checklist se carga solo al entrar al módulo. **Seleccionar** permite usar otro archivo
-   (se recuerda en `config/monthly_report.json`; **Usar ruta por defecto** lo revierte). La
-   primera lectura del Excel puede tardar alrededor de un minuto; mientras el archivo no cambie,
-   las siguientes salen del caché (`cache/informe_mensual/checklist.pkl`) en un par de segundos.
-   La casilla "Leer el checklist directamente desde SharePoint" está deshabilitada: queda
-   reservada para leerlo vía Microsoft Graph más adelante.
-2. **Histórico de KPIs compartido**: está en la misma biblioteca de SharePoint
-   (`...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`), así que
-   todos los compañeros que generan el informe leen y escriben los mismos datos. Se crea solo la
+1. **Datos de origen**: el checklist se lee **siempre directo de SharePoint** (vía Microsoft Graph,
+   sin depender de OneDrive), en la misma ubicación que usaba el portal original: sitio Linea
+   TrendMicro › Documentos › `Key_pass\AlvaroSotelo\PYTHON_AutInformeMensualWSPBancolombia\Checklist CWS Global.xlsx`.
+   Se carga solo al entrar al módulo. La primera vez se descarga (~28 MB) y se lee en alrededor de
+   medio minuto; mientras el archivo no cambie en SharePoint, las siguientes cargas salen del caché
+   (`cache/informe_mensual/checklist.pkl`) en un segundo. **Cargar datos** vuelve a consultarlo.
+2. **Histórico de KPIs compartido**: está en la misma carpeta de SharePoint
+   (`...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`) y se lee y
+   escribe directo allí, así que todos los compañeros que generan el informe usan los mismos datos
+   (si dos guardan a la vez, ninguno pisa al otro). Va separado por
+   cliente: generar el informe de un cliente nunca cambia los meses de otro. Se crea solo la
    primera vez, con los meses del portal anterior. **Importar histórico anterior** queda para traer
    a mano otro `historial_kpis.json` del portal anterior. Las vistas se comparan contra los meses
    previos de este histórico (delta de Equipos, donas de Reglas IPS).
-3. Ajusta el **periodo** (por defecto, el mes actual completo; los contadores y las vistas solo usan las filas de ese rango) y pulsa **Generar** en la vista
-   que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
+3. Elige el **cliente** del informe (obligatorio: las vistas con datos de Trend Micro consultan su
+   consola y cada KPI se guarda en el histórico de ese cliente), ajusta el **periodo** (por
+   defecto, el mes actual completo; los contadores y las vistas solo usan las filas de ese rango)
+   y pulsa **Generar** en la vista que necesites. Las vistas marcadas como "Pronto" aún no se han portado.
 4. **Revisar datos**: en todas las vistas (ícono ✎), antes de generar se abre un diálogo con los datos
    calculados para corregir valores o quitar filas. Lo corregido se resalta y se puede restaurar.
    La vista y el histórico de KPIs quedan con los datos corregidos, y el cálculo original se
@@ -140,8 +143,9 @@ Módulo del menú lateral para **asignar reglas IPS de forma masiva** a partir d
    Vulnerabilidad,Hostname,IP,Filial,Regla IPS
    CVE-2024-49112,SRVEJEMPLO01.dominio.local,"10.0.0.10, 10.0.0.11",Filial Ejemplo,1012276
    ```
-3. Al cargarlo, la app **comprueba que existan** los equipos y las reglas en la consola (si no hay
-   reglas en caché, o el CSV trae reglas nuevas, las descarga antes) y avisa de lo que no exista;
+3. Al cargarlo, la app **comprueba que existan** los equipos y las reglas en la consola (si las
+   reglas en caché no son de hoy, o el CSV trae reglas nuevas, las descarga antes; si son de hoy,
+   pregunta si usarlas) y avisa de lo que no exista;
    esas filas se omiten.
 4. **Asignar reglas IPS**: pide confirmar el nombre del cliente y agrega las reglas que falten,
    equipo por equipo en lotes, con reintentos automáticos. Se puede cancelar.
@@ -152,6 +156,15 @@ Resultados en `output/vuln_management/`: un Excel con el estado de cada fila y, 
 quedó sin procesar, un `Pendientes_<cliente>_<fecha>.csv` en el mismo formato para volver a
 cargarlo. Si una asignación se corta, basta con procesar de nuevo el mismo archivo: lo ya
 asignado sale como "Ya asignada" y no se reenvía.
+
+**Histórico de asignaciones** (compartido en SharePoint, por cliente): cada vez que se confirma
+"Asignar", se guarda una copia del CSV con la fecha, la hora y el usuario en
+`...\data\historico\vuln_management\csv\<cliente>\<AAAA-MM>\`, y la ejecución queda en
+`historial_vuln_management.json` con sus resultados. Por mes se acumulan las reglas asignadas, los
+equipos impactados, las reglas distintas, las vulnerabilidades cubiertas, el desglose por filial y
+los fallos. Todo se guarda directo en SharePoint; si no se puede (p. ej. sin conexión), la
+asignación no empieza. Los CSV se borran al cumplir un año; la ejecución y los totales del mes se conservan.
+**Ver histórico** muestra todo esto para el cliente elegido.
 
 ## Autenticación
 
@@ -270,7 +283,8 @@ Graph, por lo que se necesita una aplicación registrada en el tenant:
    **App registrations** → **New registration**, crea la app (nombre libre, ej.
    "Gestor Firmas IPS - OTP").
 2. En **API permissions**, agrega **Microsoft Graph** → **Application permissions** →
-   `Mail.Send`, y pide/otorga el **consentimiento de administrador** (Grant admin consent).
+   `Mail.Send` (código OTP) y `Sites.ReadWrite.All` (checklist e históricos compartidos en
+   SharePoint), y pide/otorga el **consentimiento de administrador** (Grant admin consent).
 3. En **Certificates & secrets**, crea un **client secret** y copia su valor (solo se muestra una
    vez) en `client_secret`.
 4. Copia el **Application (client) ID** en `client_id` y el **Directory (tenant) ID** en

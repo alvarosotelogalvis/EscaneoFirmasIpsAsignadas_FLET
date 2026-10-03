@@ -21,6 +21,7 @@ import re
 from collections import Counter
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData
 from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
@@ -56,7 +57,7 @@ FIX_CSS = (
 )
 
 
-def compute_top(checklist: ChecklistData, start: date, end: date, n: int) -> tuple[list[dict], int]:
+def compute_top(checklist: ChecklistData, start: date, end: date, n: int, client: Client) -> tuple[list[dict], int]:
     """([{id, nombre, descripcion, eventos}] de los `n` motivos con más eventos, total de eventos)."""
     table = period_events(checklist, start, end)
     reason_idx = table.index("Reason")
@@ -67,7 +68,7 @@ def compute_top(checklist: ChecklistData, start: date, end: date, n: int) -> tup
     for reason, events in sorted(counts.items(), key=lambda item: (-item[1], item[0].name))[:n]:
         if reason.is_rule:
             if catalog is None:
-                catalog = {str(r.get("identifier")): r for r in get_rules_catalog().values()}
+                catalog = {str(r.get("identifier")): r for r in get_rules_catalog(client).values()}
             rule = catalog.get(reason.identifier, {})
             name = rule.get("name") or reason.name
             description = short_text(rule.get("description", ""), DESCRIPTION_CHARS)
@@ -78,8 +79,8 @@ def compute_top(checklist: ChecklistData, start: date, end: date, n: int) -> tup
     return top, len(table.rows)
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
-    candidates, total = compute_top(checklist, start, end, TOP_N + RESERVE)
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
+    candidates, total = compute_top(checklist, start, end, TOP_N + RESERVE, client)
     reasons = ReviewTable(
         key="motivos",
         title="Reglas o motivos con más eventos",
@@ -157,9 +158,5 @@ def render(review: ViewReview, start: date, end: date) -> str:
     )
     doc = doc.replace("</head>", f"<style>{FIX_CSS}</style>\n</head>", 1)
 
-    history.record(KIND, start, end, history_data(review, _payload))
+    history.record(KIND, start, end, history_data(review, _payload), client=review.client)
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

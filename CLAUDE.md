@@ -53,9 +53,21 @@ cached steps against a selected client:
    run can resume from `resume_field` (shown in the UI) instead of restarting. On successful
    completion the cache file is deleted.
 
-Steps 3 and 4 both require the rules cache (step 1) to already exist; the UI disables their
-buttons until it does. Switching the selected client reloads whatever caches already exist for
-it from disk (`AppController._try_load_caches`) rather than requiring a re-download.
+**Same-day rule for Trend Micro data (whole app, user's decision):** rules, computers and
+groups/filiales used by any feature must come from the day of execution, never from earlier days.
+A cache not written today is ignored and the API is queried without asking; if today's data
+exists, the UI asks first whether to reuse it or query again (`src/ui/fresh_data_dialog.py`).
+`src/services/data_freshness.py` holds the date checks. Computers are never cached on disk. In the
+Gestor: switching client loads only today's caches (`AppController._try_load_caches`, which logs the
+ones ignored, including a recommendations scan left half-done on an earlier day); steps 3 and 4 are
+enabled with just a client selected and, before running, download the rules (and the groups, if
+the client already used them) when they aren't from today, or ask when they are
+(`_choose_cache_refresh` / `_refresh_caches`).
+
+**Target client rule (whole app, user's decision):** every module and every function works on a
+target client that **the user selects** in that module (Gestor de Firmas, Informe mensual and Vuln.
+Management each have their own client dropdown); nothing is hardcoded to a client, since each
+user's `config/clients.json` can differ.
 
 **Informe mensual (`src/ui/monthly_report_view.py`, `src/services/monthly/`)**: second module of
 the side menu (`AppController._select_module` swaps the central panel; the Activity panel is
@@ -63,51 +75,57 @@ shared and each module keeps its own busy state). It ports, one view at a time, 
 report from the old Flask portal (`../ProyMejorasReporteBC/ProyNuevoInformeMensualSWP`, reference
 only — not imported). Phase plan, progress and pending notes: `docs/INFORME_MENSUAL.md`. Pieces:
 - `catalog.py::VIEWS` — the report views in slide order. A view with `builder=None` shows as
-  "Pronto"; porting a view means writing `builder(checklist, start, end) -> html` and setting it.
+  "Pronto"; a builder is `builder(checklist, start, end, client) -> html`, where `client` is the
+  `src.config.Client` chosen in the module's dropdown (no view generates without one).
 - `checklist_loader.py` — reads `Checklist CWS Global.xlsx` with openpyxl read-only (no pandas:
   pip can't reach PyPI through the corporate SSL proxy, and plain Python is enough for these
   aggregations). Data sheets (`DATA_SHEETS`, with a date column used by `Table.filter_dates`) and
   small free-form sheets (`RAW_SHEETS`, kept as raw rows). The first read takes ~1 min, so the
-  result is pickled to `cache/informe_mensual/checklist.pkl` keyed by path+size+mtime.
-- `settings.py` — `DEFAULT_CHECKLIST_PATH` is the old portal's `BD_CHECK_LIST_SWP`, rebuilt from
-  `Path.home()`: a SharePoint library synced by OneDrive (read as a local file; no Graph/SharePoint
-  API). `config/monthly_report.json` only stores an override chosen with "Seleccionar". The
-  "Leer desde SharePoint" checkbox in the UI is a disabled placeholder — reading it via Graph
-  would need a new app permission (`Sites.Read.All`/`Files.Read.All`; today only `Mail.Send`).
-- `history.py` — KPI history, one entry per month per KPI kind, month = month of the period's end
-  date. Deliberately fixes the original's history bugs (unbounded append, reads not filtered by
+  result is pickled to `cache/informe_mensual/checklist.pkl` keyed by the file's SharePoint eTag;
+  the ~28 MB Excel is only downloaded (to a temp file, deleted after reading) when it changed there.
+- `settings.py` — SharePoint paths (relative to the library): `CHECKLIST_PATH` (the old portal's
+  `BD_CHECK_LIST_SWP`), `HISTORY_DIR`, `HISTORY_PATH`, `LEGACY_HISTORY_PATH`. There is no local
+  override any more; `config/monthly_report.json` only stores `review_before_generate`.
+- `history.py` — KPI history **per client** (format v3: `clients.<client_key>.months.<YYYY-MM>.<kind>`,
+  `client_key` = name casefolded, so "Bancolombia"/"BANCOLOMBIA" match across users' clients.json),
+  one entry per month per KPI kind, month = month of the period's end date. Comparisons
+  (`previous`, `last_months`) only read the same client. v2 files (no clients) are migrated on read
+  into `LEGACY_CLIENT` = Bancolombia, as is the portal's history (`import_legacy`); an older app
+  build rejects v3 instead of overwriting it. Deliberately fixes the original's history bugs (unbounded append, reads not filtered by
   kind, inconsistent month key); `import_legacy` converts the old portal's `historial_kpis.json`.
-  - **Shared by the whole team:** the file lives in the OneDrive-synced SharePoint library, next to
-    the portal's own history: `settings.DEFAULT_HISTORY_PATH` =
-    `.../PYTHON_AutInformeMensualWSPBancolombia/data/historico/historial_kpis_app.json`. The portal's
-    file has another format and is never written.
+  - **Shared by the whole team:** the file lives in SharePoint, next to the portal's own history:
+    `settings.HISTORY_PATH` = `.../PYTHON_AutInformeMensualWSPBancolombia/data/historico/historial_kpis_app.json`.
+    The portal's file has another format and is never written.
   - **First use:** `ensure()` creates it by merging the old per-machine `cache/informe_mensual/historial_kpis.json`
     (wins) with the portal's history.
   - **Safety, since it's shared:** an unreadable or corrupt file raises `HistoryUnavailable` (a
-    ValueError) instead of being treated as empty, so nobody overwrites the team's data. Each write
-    re-reads the file right before saving and goes through a temp file + `os.replace`, with retries
-    while OneDrive holds a lock.
+    ValueError) instead of being treated as empty, so nobody overwrites the team's data. Writes go
+    through `shared_store.update_json` (optimistic concurrency, see "SharePoint" below).
 - `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`,
   `os_obsoletos.py`, `intentos_intrusion.py`, `top5_reglas.py`, `reglas_ips.py`, `top5_eventos.py`,
-  `top_equipos.py`;
+  `top_equipos.py`, `top_cves.py`;
   event-based views share `intrusion_common.py` (period filter + parsing of dbIntrusion's
   "Reason": a rule "<7-digit identifier> - <name>" or a generic IPS-engine event); views that need Trend
-  Micro data instead of the checklist get it from `trend_data.py::get_snapshot()` — fixed client
-  "Bancolombia", rules from its cache (re-downloaded if older than a day), computers via
-  `fetch_computers_ips`, kept in memory 15 min;
+  Micro data instead of the checklist get it from `trend_data.py::get_snapshot(client)` — the client
+  selected in the module (its API key/region), rules via `get_rules_catalog(client)` (views 9 and 11
+  only need the catalog), computers via `fetch_computers_ips`, kept in memory per client. **Trend Micro data must always be from the day of execution, never older**
+  (user's rule): a cache (disk or memory) not from today is ignored and the API is queried; if
+  today's data exists, the UI asks first whether to reuse it or query again
+  (`ReportView.trend`, `trend_data.today_data_time` / `refresh`);
   `views/common.py::FILIALES` is the shared filial/card order). dbComputer holds one full
   inventory snapshot per load date (usually one per month), so views over it use
   `Table.latest_snapshot` inside the period instead of summing every row like the original did. Builders fill the
   template by element `id` with `html_fill.set_text` / `set_attr` (regex-based stand-ins for the
   original's BeautifulSoup calls — bs4 can't be installed behind the SSL proxy) and record their
-  KPI with `history.record`.
+  KPI with `history.record(..., client=review.client)`.
 - `review.py` + `src/ui/review_dialog.py` — optional "Revisar datos" step before generating. A view
-  opts in by exposing `prepare(checklist, start, end) -> ViewReview` (editable tables + their
+  opts in by exposing `prepare(checklist, start, end, client) -> ViewReview` (editable tables + their
   calculated copy) and `render(review, start, end) -> html` in its `ReportView`. `render` must
   recompute derived values from `review.current()`, and must record history through
   `review.history_data`. History stores the **edited** values by the user's decision, plus
   `editado`/`calculado`/`cambios` when something changed. Every ported view implements
-  `prepare`/`render`, with `build = render(prepare(...))`. `catalog._ported` wires all three.
+  `prepare`/`render`; `catalog._ported` wraps `prepare` to set `review.client` and builds
+  `builder = render(prepare(...))`.
   `builder` alone is used when the review checkbox is off.
 - `templates.py` — templates are copied verbatim from the old portal into
   `assets/informe_mensual/plantillas/`; generated views go to `output/informe_mensual/` and open
@@ -118,8 +136,9 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
 client selection. The user picks a client and a CSV (UTF-8, comma-delimited, exactly the columns
 `Vulnerabilidad, Hostname, IP, Filial, Regla IPS` in that order — anything else is rejected whole
 with a dialog, nothing gets processed). "Regla IPS" is the rule's public *identifier*, translated
-to the internal ID through `rules_<client>.json` (downloaded if missing, re-downloaded if the CSV
-has identifiers the cache doesn't know). Computers are always fetched fresh with
+to the internal ID through `rules_<client>.json` (used only if written today and the user chooses to
+reuse it; otherwise downloaded; also re-downloaded if the CSV has identifiers the cache doesn't
+know). Computers are always fetched fresh with
 `fetch_computers_ips` — paginated `POST /computers/search?expand=intrusionPrevention`, 1000 per
 page, each page retried on its own — and matched by `hostName`, case-insensitive. (The single
 `GET /computers` used by the signatures report returns every module and can take several minutes on
@@ -128,8 +147,8 @@ large consoles like Bancolombia's; that report still uses it. All Trend Micro re
 60s read timeout cut those long responses off client-side.) Right after a valid CSV is loaded, that same
 preparation runs once as an existence check: computers/rules not found in the console (and
 hostnames matching more than one computer) are listed in a dialog and a `Comprobacion_*.xlsx`,
-without blocking — those rows are just skipped. "Asignar" reuses that check's plan once if it's
-under 15 minutes old instead of downloading the computers again. Two actions:
+without blocking — those rows are just skipped. "Asignar" offers to reuse that check's plan once if
+it's under 15 minutes old and from today, instead of downloading the computers again. Two actions:
 - **Verificar** — read-only; checks each row's rule ID against the computer's
   `intrusionPrevention.ruleIDs`.
 - **Asignar** — after a confirmation dialog naming the client, `POST
@@ -141,6 +160,33 @@ No progress is persisted on purpose: re-running the same CSV is the resume mecha
 assigned rules come back as "Ya asignada"). Results go only to `output/vuln_management/` (Excel
 detail + a `Pendientes_*.csv` in the same 5-column format with the rows worth retrying); the screen
 shows totals only, since files can be very large.
+
+**Vuln. Management history (`src/services/vuln_history.py`, user's decision):** every "Asignar" is
+recorded in a shared, per-client history in SharePoint, next to the KPI history:
+`<history folder>/vuln_management/historial_vuln_management.json` plus a copy of the CSV used at
+`vuln_management/csv/<client>/<YYYY-MM>/<YYYYMMDD_HHMMSS>_<user>_<name>.csv`. `start_run` (on
+confirming, before sending anything) archives the CSV and logs the run "En curso" with the
+logged-in email (`AppController` passes `current_user_email`); if that fails the assignment does
+not start. `finish_run` stores the run's results and accumulates the month's totals (rules
+assigned = distinct computer×rule pairs accepted, "Ya asignada" excluded; distinct computers, rules,
+vulnerabilities; per filial; failures). Verify/existence checks aren't recorded. CSVs older than
+365 days (by the date in the file name) are deleted by `purge_old` on entering the module; runs and
+monthly totals are kept, marked `csv_eliminado`. The Gestor de Firmas has no history, by design.
+Both shared histories use `src/services/shared_store.py`; "Ver histórico" in each module opens
+`src/ui/history_dialog.py` (the CSV link opens SharePoint in the browser).
+
+**SharePoint (`src/services/sharepoint.py`, user's decision: shared information must be
+centralized):** everything shared by the team (monthly checklist, KPI history, Vuln. Management
+history and its CSVs) is read and written **directly in SharePoint via Microsoft Graph**, never
+through a OneDrive-synced local copy. Site `interlan.sharepoint.com/sites/csa/seguridad/trendmicro`,
+library "Documentos", team folder `TEAM_FOLDER` = `Key_pass/AlvaroSotelo/PYTHON_AutInformeMensualWSPBancolombia`.
+Same App Registration credentials as the OTP mailer (`config/auth_config.json`), app permission
+`Sites.ReadWrite.All` (the app also has `Mail.Send`, `Sites.Read.All`, `Files.Read.All`,
+`User.Read.All`, `Sites.Selected`, `TeamsActivity.Send`). `shared_store.update_json(path, what,
+mutate)` reads the JSON with its eTag, applies `mutate`, and uploads with `If-Match` (or
+`conflictBehavior=fail` when creating); on a conflict it re-reads and re-applies, so concurrent
+writers never lose each other's changes. Uploading to a path creates missing folders. Local
+`cache/` and `output/` stay per machine (API caches and generated reports).
 
 **Auth (`src/auth_config.py`, `src/services/otp_service.py`, `src/services/graph_mailer.py`,
 `src/ui/login_view.py`)**: login gates the whole app, independent of client selection. A user

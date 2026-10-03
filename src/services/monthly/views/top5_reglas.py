@@ -28,6 +28,7 @@ import re
 from collections import Counter
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData
 from src.services.monthly.review import CHOICE, INT, TEXT, Column, ReviewTable, ViewReview, history_data
@@ -138,8 +139,8 @@ def _fill_card(card: str, rule: dict, idx: int, max_count: int) -> str:
     return re.sub(r'class="fill" style="height:\d+%"', lambda m: f'class="fill" style="height:{next(heights, 10)}%"', card)
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
-    snapshot = get_snapshot()
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
+    snapshot = get_snapshot(client)
     candidates = compute_top(snapshot, TOP_N + RESERVE)
     if not candidates:
         raise ValueError(f"Ningún equipo de '{snapshot.client_name}' tiene reglas IPS asignadas.")
@@ -222,9 +223,6 @@ def render(review: ViewReview, start: date, end: date) -> str:
             review,
             lambda t: {"total_equipos": ctx["computers"], "consultado": ctx["taken"], "top5": _top_from_rows(t["reglas"])},
         ),
+        client=review.client,
     )
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

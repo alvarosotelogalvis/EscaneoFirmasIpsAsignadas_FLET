@@ -16,6 +16,7 @@ Revisable (ver review.py): cantidad y usadas por filial; el % usado se recalcula
 
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.html_fill import set_attr, set_text
@@ -84,7 +85,7 @@ def _licenses_from_rows(rows: list[dict]) -> dict:
     }
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
     licenses = read_licenses(checklist)
     table = ReviewTable(
         key="filiales",
@@ -110,9 +111,8 @@ def render(review: ViewReview, start: date, end: date) -> str:
         doc = set_text(doc, f"LicUsadas{card}", lic["usadas"])
         doc = set_attr(doc, f"CardLic{card}", "style", f"background: {_gradient(lic['porcentaje'])};")
 
-    history.record("licencias", start, end, history_data(review, lambda t: _licenses_from_rows(t["filiales"])))
+    history.record(
+        "licencias", start, end, history_data(review, lambda t: _licenses_from_rows(t["filiales"])),
+        client=review.client,
+    )
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

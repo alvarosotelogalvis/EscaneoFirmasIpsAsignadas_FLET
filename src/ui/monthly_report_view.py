@@ -1,5 +1,8 @@
 """Pantalla del módulo "Informe mensual": origen de datos (checklist en Excel + histórico de KPIs),
-periodo del informe y la lista de vistas a generar (ver src/services/monthly/catalog.py).
+cliente objetivo y periodo del informe, y la lista de vistas a generar (ver
+src/services/monthly/catalog.py). Ninguna vista se genera sin un cliente elegido por el usuario: las
+que consultan Trend Micro usan su API key y región, y todas guardan su KPI en el histórico de ese
+cliente.
 
 Comparte el panel de Actividad con el resto de la app, pero lleva su propio estado de ocupado:
 así una carga del checklist en curso no bloquea el módulo de firmas, y viceversa.
@@ -7,18 +10,21 @@ así una carga del checklist en curso no bloquea el módulo de firmas, y vicever
 
 import asyncio
 import calendar
-from pathlib import Path
 from datetime import date, datetime
 
 import flet as ft
 
 from src import theme
-from src.services.monthly import history
-from src.services.monthly.catalog import VIEWS, ReportView
+from src.config import Client, ClientStore
+from src.services.monthly import history, trend_data
+from src.services.monthly.catalog import HISTORY_TITLES, VIEWS, ReportView
 from src.services.monthly.review import ViewReview
 from src.services.monthly.checklist_loader import DATA_SHEETS, ChecklistData, ChecklistError, load_checklist
-from src.services.monthly.settings import MonthlyReportSettings
+from src.services import sharepoint
+from src.services.monthly.settings import CHECKLIST_PATH, MonthlyReportSettings
 from src.services.monthly.templates import open_in_browser, save_view
+from src.ui.fresh_data_dialog import ask_use_today_data
+from src.ui.history_dialog import open_monthly_history_dialog
 from src.ui.components import section_card, stat_tile, step_badge
 from src.ui.log_panel import LogPanel
 from src.ui.review_dialog import open_review_dialog
@@ -31,49 +37,46 @@ def _current_month_range(today: date) -> tuple[date, date]:
 
 
 class MonthlyReportView:
-    def __init__(self, page: ft.Page, log_panel: LogPanel):
+    def __init__(self, page: ft.Page, log_panel: LogPanel, store: ClientStore):
         self.page = page
         self.log_panel = log_panel
+        self.store = store
+        self.selected_client_name: str | None = None
         self.settings = MonthlyReportSettings.load()
         self.checklist: ChecklistData | None = None
         self._busy = False
         self._auto_load_attempted = False
+        self._history_months: int | None = None  # del cliente elegido; se consulta en SharePoint aparte
 
-        self.path_field = ft.TextField(
-            label="Archivo del checklist (.xlsx)",
-            value=self.settings.effective_checklist_path(),
-            read_only=True,
-            expand=True,
-            dense=True,
-        )
-        self.btn_pick = ft.OutlinedButton(
-            "Seleccionar", icon=ft.Icons.FOLDER_OPEN_OUTLINED, on_click=self._on_pick_excel
-        )
-        self.btn_default_path = ft.TextButton(
-            "Usar ruta por defecto",
-            icon=ft.Icons.RESTART_ALT,
-            tooltip="Vuelve a la ruta del checklist sincronizada desde SharePoint por OneDrive.",
-            visible=bool(self.settings.checklist_path),
-            on_click=self._on_use_default_path,
-        )
-        # Aún no implementado: cuando se conecte, leerá el checklist directo de SharePoint vía
-        # Microsoft Graph en vez de la copia sincronizada por OneDrive.
-        self.sharepoint_check = ft.Checkbox(
-            label="Leer el checklist directamente desde SharePoint (próximamente)",
-            value=False,
-            disabled=True,
-            tooltip="Próximamente: descargará el archivo desde SharePoint sin depender de la sincronización de OneDrive.",
+        # El checklist se lee siempre de SharePoint (la información debe estar centralizada).
+        self.checklist_location = ft.Text(
+            f"Checklist: {sharepoint.label(CHECKLIST_PATH)}", size=12, expand=True, selectable=True,
         )
         self.btn_load = ft.FilledButton(
-            "Cargar datos", icon=ft.Icons.DOWNLOAD_OUTLINED, on_click=self._on_load_click
+            "Cargar datos", icon=ft.Icons.DOWNLOAD_OUTLINED, on_click=self._on_load_click,
+            tooltip="Vuelve a consultar el checklist en SharePoint (solo lo descarga si cambió).",
         )
         self.btn_import_history = ft.TextButton(
             "Importar histórico anterior",
             icon=ft.Icons.HISTORY,
-            tooltip="Trae el historial_kpis.json del portal anterior para no perder las comparaciones con meses previos.",
+            tooltip="Trae el historial_kpis.json del portal anterior (era solo de Bancolombia) al histórico de "
+                    "Bancolombia, para no perder las comparaciones con meses previos.",
             on_click=self._on_import_history,
         )
+        self.btn_view_history = ft.TextButton(
+            "Ver histórico", icon=ft.Icons.HISTORY, disabled=True,
+            tooltip="KPIs guardados del cliente elegido, por mes.",
+            on_click=lambda e: self.page.run_task(self._show_history_async),
+        )
         self.coverage_text = ft.Text("", size=12, color=theme.MUTED_LIGHT, selectable=True)
+
+        self.client_dropdown = ft.Dropdown(
+            label="Cliente",
+            options=self._client_options(),
+            width=260,
+            dense=True,
+            on_select=self._on_client_change,
+        )
 
         start, end = _current_month_range(date.today())
         self.start_field = ft.TextField(
@@ -115,18 +118,14 @@ class MonthlyReportView:
             content=ft.Column(
                 spacing=7,
                 controls=[
-                    ft.Row(spacing=5, controls=[self.path_field, self.btn_pick, self.btn_load]),
-                    ft.Row(
-                        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        controls=[self.sharepoint_check, self.btn_default_path],
-                    ),
+                    ft.Row(spacing=5, controls=[self.checklist_location, self.btn_load]),
                     self._stats_row,
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
-                        controls=[self.coverage_text, self.btn_import_history],
+                        controls=[self.coverage_text, ft.Row(spacing=2, controls=[self.btn_view_history, self.btn_import_history])],
                     ),
                     ft.Text(
-                        f"Histórico de KPIs compartido (SharePoint): {self.settings.effective_history_path()}",
+                        f"Histórico de KPIs compartido: {history.location()}",
                         size=11, color=theme.MUTED_LIGHT, selectable=True,
                     ),
                 ],
@@ -135,12 +134,15 @@ class MonthlyReportView:
 
         period_card = section_card(
             self.page,
-            title="Periodo del informe",
+            title="Cliente y periodo del informe",
             icon=ft.Icons.DATE_RANGE_OUTLINED,
-            subtitle="Formato AAAA-MM-DD. Por defecto, el mes actual completo; solo se usan los datos de este rango.",
+            subtitle="Elige el cliente: las vistas con datos de Trend Micro consultan su consola, y los KPI se "
+                     "guardan en su histórico. Fechas en formato AAAA-MM-DD; por defecto, el mes actual completo.",
             content=ft.Row(
                 spacing=5,
+                wrap=True,
                 controls=[
+                    self.client_dropdown,
                     self.start_field,
                     ft.IconButton(
                         ft.Icons.CALENDAR_MONTH_OUTLINED, tooltip="Elegir fecha",
@@ -181,36 +183,80 @@ class MonthlyReportView:
 
         return ft.Column(spacing=9, controls=[source_card, period_card, views_card])
 
-    def _check_history(self) -> None:
-        """Verifica el histórico compartido y lo crea si es la primera vez (fusionando el local
-        anterior y el del portal), avisando en Actividad."""
+    async def _check_history_async(self) -> None:
+        """Verifica el histórico compartido y lo crea si es la primera vez (con el local anterior y el
+        del portal), avisando en Actividad."""
         try:
-            if history.ensure():
+            if await asyncio.to_thread(history.ensure):
                 self.log_panel.log(
-                    f"Se creó el histórico de KPIs compartido en {history.history_file()} con los meses del "
+                    f"Se creó el histórico de KPIs compartido en {history.location()} con los meses del "
                     "portal anterior y los generados antes en esta máquina.",
                     "success",
                 )
         except history.HistoryUnavailable as ex:
             self.log_panel.log(f"{ex} Las vistas no podrán guardar ni comparar KPIs hasta resolverlo.", "error")
+        await self._refresh_history_count_async()
+
+    async def _refresh_history_count_async(self) -> None:
+        """Meses en el histórico del cliente elegido (consulta SharePoint, fuera del hilo de la UI)."""
+        client = self.selected_client_name
+        count = None
+        if client:
+            try:
+                count = await asyncio.to_thread(history.months_count, client)
+            except history.HistoryUnavailable:
+                count = None
+        if client == self.selected_client_name:  # el usuario pudo cambiar de cliente entretanto
+            self._history_months = count
+            self._refresh_stats()
+
+    def _client_options(self) -> list[ft.dropdown.Option]:
+        return [ft.dropdown.Option(key=name, text=name) for name in self.store.names()]
+
+    def refresh_clients(self) -> None:
+        """Recarga la lista por si se editó en 'Gestionar clientes'; si el elegido ya no existe, se
+        deselecciona."""
+        self.client_dropdown.options = self._client_options()
+        if self.selected_client_name not in self.store.names():
+            self.selected_client_name = None
+            self.client_dropdown.value = None
+        self.btn_view_history.disabled = self._busy or not self.selected_client_name
         self._refresh_stats(update=False)
+        self._refresh_views(update=False)
+        self.page.update()
+
+    def _on_client_change(self, e) -> None:
+        self.selected_client_name = self.client_dropdown.value
+        self.btn_view_history.disabled = self._busy or not self.selected_client_name
+        self.log_panel.log(f"Informe mensual · cliente seleccionado: {self.selected_client_name}", "info")
+        self._history_months = None
+        self._refresh_stats(update=False)
+        self._refresh_views()
+        self.page.run_task(self._refresh_history_count_async)
+
+    async def _show_history_async(self) -> None:
+        client = self._selected_client()
+        if not client:
+            return
+        try:
+            months = await asyncio.to_thread(history.client_months, client.name)
+        except history.HistoryUnavailable as ex:
+            self._notify(str(ex))
+            return
+        open_monthly_history_dialog(self.page, client.name, months, HISTORY_TITLES)
+
+    def _selected_client(self) -> Client | None:
+        return self.store.get(self.selected_client_name) if self.selected_client_name else None
 
     def on_show(self) -> None:
-        """Se llama cada vez que el usuario entra al módulo: la primera vez revisa el histórico
-        compartido y carga el checklist (la ruta elegida o, si no hay, la ruta por defecto), desde el
-        caché si el Excel no cambió."""
+        """Se llama cada vez que el usuario entra al módulo: refresca los clientes y, la primera vez,
+        revisa el histórico compartido y carga el checklist de SharePoint (desde el caché si el Excel
+        no cambió allí)."""
+        self.refresh_clients()
         if self._auto_load_attempted or self._busy or self.checklist:
             return
         self._auto_load_attempted = True
-        self._check_history()
-        path = self.settings.effective_checklist_path()
-        if not Path(path).exists():
-            self.log_panel.log(
-                f"No se encontró el checklist en {path}. Verifica que la biblioteca de SharePoint esté "
-                "sincronizada con OneDrive, o usa 'Seleccionar' para elegir otro archivo.",
-                "warning",
-            )
-            return
+        self.page.run_task(self._check_history_async)
         self.page.run_task(self._load_async)
 
     def _refresh_stats(self, update: bool = True) -> None:
@@ -231,14 +277,11 @@ class MonthlyReportView:
         def fmt(value: int | None) -> str:
             return "—" if value is None else f"{value:,}".replace(",", ".")
 
-        try:
-            history_months = str(history.months_count())
-        except history.HistoryUnavailable:
-            history_months = "—"
+        history_months = "—" if self._history_months is None else str(self._history_months)
         self._stats_row.controls = [
             stat_tile("Equipos en el periodo", fmt(counts["dbComputer"]), ft.Icons.COMPUTER_OUTLINED, theme.PRIMARY),
             stat_tile("Intrusiones en el periodo", fmt(counts["dbIntrusion"]), ft.Icons.GPP_MAYBE_OUTLINED, theme.WARNING),
-            stat_tile("Meses en histórico", history_months, ft.Icons.HISTORY, theme.ACCENT),
+            stat_tile("Meses en histórico del cliente", history_months, ft.Icons.HISTORY, theme.ACCENT),
         ]
 
         if not self.checklist:
@@ -270,7 +313,8 @@ class MonthlyReportView:
         if ready:
             action = ft.FilledButton(
                 "Generar", icon=ft.Icons.OPEN_IN_BROWSER,
-                disabled=self._busy or self.checklist is None,
+                disabled=self._busy or self.checklist is None or not self.selected_client_name,
+                tooltip=None if self.selected_client_name else "Elige primero el cliente del informe.",
                 on_click=lambda e, v=view: self.page.run_task(self._generate_async, v),
             )
         else:
@@ -311,11 +355,11 @@ class MonthlyReportView:
         self.progress.visible = busy
         if status:
             self.status_text.value = status
-        self.btn_pick.disabled = busy
         self.btn_load.disabled = busy
-        self.btn_default_path.disabled = busy
         self.btn_import_history.disabled = busy
+        self.btn_view_history.disabled = busy or not self.selected_client_name
         self.review_check.disabled = busy
+        self.client_dropdown.disabled = busy
         self._refresh_views(update=False)
         self.page.update()
 
@@ -368,37 +412,10 @@ class MonthlyReportView:
 
     # ------------------------------------------------------------ acciones
 
-    async def _on_pick_excel(self, e) -> None:
-        files = await ft.FilePicker().pick_files(
-            dialog_title="Selecciona el Checklist CWS Global",
-            file_type=ft.FilePickerFileType.CUSTOM,
-            allowed_extensions=["xlsx", "xlsm"],
-        )
-        if not files or not files[0].path:
-            return
-        self.settings.checklist_path = files[0].path
-        self.settings.save()
-        self.path_field.value = files[0].path
-        self.btn_default_path.visible = True
-        self.checklist = None
-        self.log_panel.log(f"Checklist seleccionado: {files[0].path}", "info")
-        await self._load_async()
-
-    async def _on_use_default_path(self, e) -> None:
-        self.settings.checklist_path = ""
-        self.settings.save()
-        self.path_field.value = self.settings.effective_checklist_path()
-        self.btn_default_path.visible = False
-        self.checklist = None
-        self.log_panel.log(f"Se usará la ruta por defecto del checklist: {self.path_field.value}", "info")
-        await self._load_async()
-
     def _on_load_click(self, e) -> None:
         self.page.run_task(self._load_async)
 
     async def _load_async(self) -> None:
-        path = self.settings.effective_checklist_path()
-
         self._set_busy(True, "Cargando checklist...")
         self.log_panel.log("Cargando checklist del informe mensual...", "info")
 
@@ -408,7 +425,7 @@ class MonthlyReportView:
             self.page.update()
 
         try:
-            self.checklist = await asyncio.to_thread(load_checklist, path, progress_cb)
+            self.checklist = await asyncio.to_thread(load_checklist, progress_cb)
             if self.checklist.missing_sheets:
                 self.log_panel.log(
                     "El checklist no tiene estas hojas (las vistas que dependen de ellas no podrán generarse): "
@@ -442,7 +459,7 @@ class MonthlyReportView:
             )
         except (ValueError, OSError) as ex:
             self.log_panel.log(f"No se pudo importar el histórico: {ex}", "error")
-        self._refresh_stats()
+        await self._refresh_history_count_async()
 
     def _on_review_toggle(self, e) -> None:
         self.settings.review_before_generate = bool(e.control.value)
@@ -456,27 +473,66 @@ class MonthlyReportView:
             self.log_panel.log(f"Error inesperado generando '{view.title}': {ex}", "error")
             self._set_busy(False, "Ocurrió un error inesperado.")
 
-    def _publish(self, view: ReportView, html: str, start: date, end: date) -> None:
-        path = save_view(html, view.key, start, end)
+    def _publish(self, view: ReportView, html: str, start: date, end: date, client: str) -> None:
+        path = save_view(html, view.key, start, end, client)
         open_in_browser(path)
         self.log_panel.log(f"Vista generada: {path.name}", "success")
         self._set_busy(False, f"'{view.title}' generada.")
+        self.page.run_task(self._refresh_history_count_async)
+
+    async def _choose_trend_source(self, view: ReportView, client: Client) -> bool | None:
+        """Antes de generar una vista con datos de Trend Micro: True = consultar la API, False = usar
+        los datos de hoy, None = cancelar. Sin datos de hoy no se pregunta: se consulta la API (nunca
+        se usan datos de días anteriores)."""
+        try:
+            taken_at = await asyncio.to_thread(trend_data.today_data_time, view.trend, client)
+        except ValueError as ex:
+            self._report_failure(view, ex)
+            return None
+        if taken_at is None:
+            self.log_panel.log("No hay datos de Trend Micro de hoy: se consultan en la API.", "info")
+            return False  # los getters de trend_data consultan la API por su cuenta
+        what = "los equipos y las reglas IPS" if view.trend == trend_data.SNAPSHOT else "el catálogo de reglas IPS"
+        duration = "varios minutos" if view.trend == trend_data.SNAPSHOT else "alrededor de un minuto"
+        refresh = await ask_use_today_data(self.page, f"{what} de {client.name}", taken_at, duration)
+        if refresh is None:
+            self.log_panel.log(f"Generación de '{view.title}' cancelada.", "warning")
+            self._set_busy(False, "Generación cancelada.")
+        elif not refresh:
+            self.log_panel.log(f"Se usan los datos de Trend Micro de hoy ({taken_at:%H:%M}).", "info")
+        return refresh
 
     async def _generate_async(self, view: ReportView) -> None:
         period = self._read_period()
         if not period or not self.checklist:
             return
         start, end = period
+        client = self._selected_client()
+        if client is None:
+            self._notify("Elige primero el cliente del informe.")
+            return
         review_first = view.reviewable and self.settings.review_before_generate
 
-        self._set_busy(True, f"{'Calculando datos de' if review_first else 'Generando'} '{view.title}'...")
-        self.log_panel.log(f"Generando vista '{view.title}' ({start.isoformat()} a {end.isoformat()})...", "info")
-        try:
-            if not review_first:
-                html = await asyncio.to_thread(view.builder, self.checklist, start, end)
-                self._publish(view, html, start, end)
+        refresh = False
+        if view.trend:
+            self._set_busy(True, "Revisando los datos de Trend Micro...")
+            refresh = await self._choose_trend_source(view, client)
+            if refresh is None:
                 return
-            review = await asyncio.to_thread(view.prepare, self.checklist, start, end)
+
+        self._set_busy(True, f"{'Calculando datos de' if review_first else 'Generando'} '{view.title}'...")
+        self.log_panel.log(
+            f"Generando vista '{view.title}' de {client.name} ({start.isoformat()} a {end.isoformat()})...", "info"
+        )
+        try:
+            if refresh:
+                self.log_panel.log(f"Consultando Trend Micro de nuevo ({client.name})...", "info")
+                await asyncio.to_thread(trend_data.refresh, view.trend, client)
+            if not review_first:
+                html = await asyncio.to_thread(view.builder, self.checklist, start, end, client)
+                self._publish(view, html, start, end, client.name)
+                return
+            review = await asyncio.to_thread(view.prepare, self.checklist, start, end, client)
         except Exception as ex:  # noqa: BLE001
             self._report_failure(view, ex)
             return
@@ -509,7 +565,7 @@ class MonthlyReportView:
                 )
                 for change in changes:
                     self.log_panel.log(f"  {change}", "warning")
-            self._publish(view, html, start, end)
+            self._publish(view, html, start, end, review.client)
         except Exception as ex:  # noqa: BLE001
             self._report_failure(view, ex)
         finally:

@@ -20,6 +20,7 @@ Revisable (ver review.py): usadas y total del mes del periodo; el % de su dona s
 
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData
 from src.services.monthly.html_fill import set_attr, set_text
@@ -38,8 +39,8 @@ MONTH_NAMES = [
 ]
 
 
-def compute_metrics() -> dict:
-    snapshot = get_snapshot()
+def compute_metrics(client: Client) -> dict:
+    snapshot = get_snapshot(client)
     used = {rid for c in snapshot.computers for rid in snapshot.assigned_rule_ids(c)}
     total = len(snapshot.rules)
     return {
@@ -65,8 +66,8 @@ def _payload(tables: dict[str, list[dict]]) -> dict:
     return {"total": total, "usadas": used, "porcentaje": round(used / total * 100, 1) if total else 0}
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
-    metrics = compute_metrics()
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
+    metrics = compute_metrics(client)
     table = ReviewTable(
         key="mes",
         title="Reglas IPS del mes",
@@ -83,9 +84,9 @@ def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
 
 def render(review: ViewReview, start: date, end: date) -> str:
     month = history.month_key(end)
-    history.record(KIND, start, end, history_data(review, _payload))
+    history.record(KIND, start, end, history_data(review, _payload), client=review.client)
 
-    months = history.last_months(KIND, STEPS, month)
+    months = history.last_months(KIND, STEPS, month, client=review.client)
     steps: list[tuple[str, dict] | None] = [None] * (STEPS - len(months)) + months
 
     doc = read_template(TEMPLATE)
@@ -100,7 +101,3 @@ def render(review: ViewReview, start: date, end: date) -> str:
         doc = set_text(doc, f"Mes{idx}", _month_label(month_key))
         doc = set_attr(doc, f"Circle{idx}", "stroke-dashoffset", _dash_offset(data.get("porcentaje", 0)))
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

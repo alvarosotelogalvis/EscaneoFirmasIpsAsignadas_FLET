@@ -16,6 +16,7 @@ Revisable (ver review.py): buen estado y en proceso por filial; el % y el delta 
 
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.html_fill import set_attr, set_text
@@ -93,7 +94,7 @@ def _metrics_from_rows(rows: list[dict]) -> dict:
     return metrics
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
     metrics, snapshot_day = compute_metrics(checklist, start, end)
     table = ReviewTable(
         key="filiales",
@@ -112,7 +113,7 @@ def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
 
 def render(review: ViewReview, start: date, end: date) -> str:
     metrics = _metrics_from_rows(review.current()["filiales"])
-    prev = history.previous(history.month_key(end), "equipos")
+    prev = history.previous(history.month_key(end), "equipos", client=review.client)
     prev_data = prev[1] if prev else {}
 
     doc = read_template(TEMPLATE)
@@ -127,9 +128,7 @@ def render(review: ViewReview, start: date, end: date) -> str:
         doc = set_attr(doc, f"ProgresoCard{card}", "style", f"width:{m['porcentaje']}%")
         doc = set_text(doc, COMMENT_IDS[key], m["en_proceso"])
 
-    history.record("equipos", start, end, history_data(review, lambda t: _metrics_from_rows(t["filiales"])))
+    history.record(
+        "equipos", start, end, history_data(review, lambda t: _metrics_from_rows(t["filiales"])), client=review.client,
+    )
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

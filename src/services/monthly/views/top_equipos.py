@@ -21,6 +21,7 @@ import re
 from collections import Counter
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, Table
 from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
@@ -96,7 +97,7 @@ def compute_top(checklist: ChecklistData, start: date, end: date, n: int) -> dic
     }
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
     top = compute_top(checklist, start, end, TOP_N + RESERVE)
     tables = [
         ReviewTable(
@@ -159,9 +160,5 @@ def render(review: ViewReview, start: date, end: date) -> str:
     )
     doc = doc.replace("</head>", f"<style>{FIX_CSS}</style>\n</head>", 1)
 
-    history.record(KIND, start, end, history_data(review, _payload))
+    history.record(KIND, start, end, history_data(review, _payload), client=review.client)
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

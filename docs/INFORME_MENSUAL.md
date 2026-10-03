@@ -12,25 +12,23 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 **Estado de git**
 - `master` (`f97e2c2`) tiene las 7 vistas del portal, la revisión de datos en todas y el histórico
   compartido en SharePoint. Todo está probado por el usuario.
-- La rama de trabajo es **`informe-vistas-9-11`**, creada desde `master`. Tiene la vista 9
-  commiteada (`cf40f4d`, aprobada por el usuario) y **la vista 10 sin commit** (`top_equipos.py`,
-  `catalog.py`, este documento y CLAUDE.md).
-- Antes de seguir, el usuario debe probar la vista 10 (periodo 2026-08-01 a 2026-08-31). Si la
-  aprueba: commit de la vista 10 en esa rama.
+- La rama de trabajo es **`informe-vistas-9-11`**, creada desde `master`, con las vistas 9, 10 y 11
+  y los cambios transversales del 2026-10-03, todo commiteado:
+  - datos de Trend Micro siempre del día en toda la app (`data_freshness.py`, `fresh_data_dialog.py`);
+  - cliente objetivo elegido por el usuario en todos los módulos; histórico de KPIs por cliente (v3);
+  - histórico de Vuln. Management (asignaciones + copia del CSV por 1 año) y "Ver histórico";
+  - todo lo compartido se lee y escribe directo en SharePoint vía Graph (`sharepoint.py`,
+    `shared_store.py`), sin OneDrive.
 
 **Siguientes pasos, en orden**
-1. ~~Vista 10 · Top equipos con más intentos~~: hecha, pendiente de aprobación.
-2. **Vista 11 · CVEs con más intentos** (`11CvesMasIntentosv3.html`).
-   - El CVE viene dentro de Reason solo en algunas reglas, p. ej. "(CVE-2021-44228)". Es mejor
-     cruzar el identifier con el catálogo (`get_rules_catalog`, campo `CVE`, que es una lista).
-   - Los eventos genéricos no tienen CVE: decidir con el usuario si se excluyen. En jun y jul-2026
-     no hubo ningún evento con regla, así que esos meses saldrían vacíos.
-3. Cuando el usuario apruebe las vistas 9, 10 y 11: merge fast-forward de `informe-vistas-9-11` a
-   `master` y borrar la rama.
-4. Después: **vista 1 · Logros y temas de interés** y **vista 12 · Riesgos relevantes**. Son de
+1. Que el usuario pruebe en la app los cambios transversales (cliente en el informe, Ver histórico,
+   una asignación pequeña en Vuln. Management, pregunta de datos de hoy).
+2. Merge fast-forward de `informe-vistas-9-11` a `master` y borrar la rama. Al distribuir: el
+   histórico pasa a formato v3 la primera vez que se guarde, y una versión anterior de la app ya no
+   podrá generar vistas; conviene actualizar a todos a la vez.
+3. Después: **vista 1 · Logros y temas de interés** y **vista 12 · Riesgos relevantes**. Son de
    texto libre o mixto: primero leer las plantillas y acordar con el usuario cómo se escribe ese
    contenido en la app.
-5. Pendiente aparte: leer el checklist desde SharePoint vía Graph. Requiere un permiso nuevo en Azure.
 
 **Forma de trabajo acordada con el usuario**
 - Una vista por fase, en una rama: implementar, probar con el checklist real, mostrar resultados y
@@ -39,8 +37,9 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 - Cada vista nueva se hace revisable desde el inicio: `prepare`/`render`, registrada en `catalog.py`
   con `_ported`.
 - **Probar sin tocar el histórico compartido.** En los scripts de prueba, redirigir
-  `history.history_file`, `history.LEGACY_HISTORY_PATH` e `history.local_history_file` a una carpeta
-  temporal. Si no, se escribe en el archivo real de SharePoint (pasó una vez y se limpió).
+  `history.HISTORY_PATH` (y `vuln_history.HISTORY_PATH` / `CSV_DIR`) a una subcarpeta de prueba en
+  SharePoint (p. ej. `data/historico/_prueba_app`) y borrarla al terminar. Si no, se escribe en el
+  archivo real (pasó una vez y se limpió).
 - Para revisar el HTML: Edge sin ventana (`msedge --headless=new --screenshot=...`). Las plantillas
   originales suelen tener detalles de CSS que hay que corregir.
 
@@ -64,8 +63,9 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 | — | Revisión de datos en todas las vistas + histórico compartido en SharePoint | ✅ Hecha | `870a471`, `c8f5ae0`, `f97e2c2` |
 
 Para portar una vista:
-1. Crear `src/services/monthly/views/<vista>.py` con `TEMPLATE`, `prepare(checklist, inicio, fin) ->
-   ViewReview`, `render(review, inicio, fin) -> html` y `build = render(prepare(...))`.
+1. Crear `src/services/monthly/views/<vista>.py` con `TEMPLATE`, `prepare(checklist, inicio, fin,
+   cliente) -> ViewReview` y `render(review, inicio, fin) -> html`, que guarda el KPI con
+   `history.record(..., client=review.client)`. El builder sin revisión lo arma `catalog._ported`.
 2. Registrarla en `src/services/monthly/catalog.py` con `_ported(...)`.
 
 Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
@@ -75,10 +75,9 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
 - **Plantillas HTML reutilizadas tal cual** (opción B): copiadas a `assets/informe_mensual/plantillas/`;
   cada vista genera un HTML en `output/informe_mensual/` y lo abre en el navegador. Más adelante se
   pueden rehacer nativas en Flet las que se quieran ver dentro de la app.
-- **Checklist por defecto** en la misma ruta del portal original (biblioteca de SharePoint
-  sincronizada por OneDrive, armada desde `%USERPROFILE%`). "Seleccionar" permite otro archivo.
-- **Leer desde SharePoint (Graph)**: casilla visible pero deshabilitada; aún no se implementa.
-  Necesitará el permiso `Sites.Read.All` o `Files.Read.All` en la app de Azure (hoy solo `Mail.Send`).
+- **Checklist e históricos directo en SharePoint vía Graph** (decisión del usuario, 2026-10-03: la
+  información debe estar centralizada). Misma ruta del portal original, sin copia local
+  sincronizada ni archivo elegido a mano. La app ya tenía `Sites.ReadWrite.All` en Azure.
 - **Periodo por defecto**: mes actual completo (día 1 al último día), editable.
 - **dbComputer = una foto del inventario por fecha de carga** (normalmente una al mes, día 28): las
   vistas sobre esa hoja usan solo la foto más reciente del periodo (`Table.latest_snapshot`) para no
@@ -90,8 +89,9 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
     al del portal, que no se modifica.
   - Se crea solo la primera vez que alguien entra al módulo: fusiona el histórico local que tenía la
     app (cache/) con el del portal.
-  - Si la biblioteca no está sincronizada o el archivo no se puede leer, la app avisa y no genera
-    vistas que escriban KPIs, en vez de trabajar con un histórico vacío.
+  - Si SharePoint no responde o el archivo no se puede leer, la app avisa y no genera vistas que
+    escriban KPIs, en vez de trabajar con un histórico vacío. Si dos compañeros guardan a la vez,
+    el segundo vuelve a leer y aplica su cambio sobre lo nuevo (eTag + If-Match).
   - "Importar histórico anterior" queda solo para traer otro archivo a mano.
 - **Filiales en orden fijo** Bancolombia, BAES, BAM (`views/common.py::FILIALES`), que es el orden
   para el que están pensadas las posiciones de las plantillas.
@@ -110,14 +110,22 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
     que "Críticos y altos" suele salir bajo o en 0 (p. ej. sep-2026: 0 de 513).
 
 - **Datos de Trend Micro** (fases 6 y 7):
-  - Salen de `src/services/monthly/trend_data.py::get_snapshot()`, con el cliente fijo
-    **"Bancolombia"** de "Gestionar clientes" (decisión del usuario). Su consola incluye todas las
-    filiales: hay equipos `*.bancoagricola.com`, que son de BAES.
-  - Reglas: del caché `cache/rules_Bancolombia.json`. Se descarga si no existe, si tiene más de un
-    día (la fase 7 informa el total del catálogo, que crece) o si los equipos tienen reglas que no
-    están en el caché.
+  - Salen de `src/services/monthly/trend_data.py::get_snapshot(cliente)`, con **el cliente que el
+    usuario elige en el módulo** (decisión del usuario, 2026-10-03; antes era fijo "Bancolombia").
+    Ninguna vista se genera sin cliente. La consola de Bancolombia incluye todas las filiales: hay
+    equipos `*.bancoagricola.com`, que son de BAES.
+  - El histórico de KPIs está **separado por cliente** (formato v3): las comparaciones solo usan
+    meses del mismo cliente. Lo que había (v2 y el portal) quedó en Bancolombia.
+  - **Siempre datos del día de ejecución, nunca de días anteriores** (decisión del usuario,
+    2026-10-03). Aplica a las vistas 3, 4, 9 y 11 (`ReportView.trend`):
+    - Sin datos de hoy, se consulta la API sin preguntar.
+    - Con datos de hoy, antes de generar la app pregunta si usarlos ("Usar los de las HH:MM") o
+      consultar de nuevo.
+  - Reglas: del caché `cache/rules_Bancolombia.json` solo si se descargó hoy (también lo actualiza
+    el paso 1 del Gestor). Si no, se descarga. También se descarga si los equipos tienen reglas que
+    el caché no conoce.
   - Equipos: `fetch_computers_ips`, la descarga paginada de Vuln. Management, que tarda unos 20 s.
-  - Se guarda en memoria 15 min, así que generar las fases 6 y 7 seguidas descarga una sola vez.
+    Se guardan solo en memoria y valen durante el día.
   - Es una foto actual de la consola: el periodo solo define el mes del histórico.
 - **Top 5 reglas** (fase 6):
   - Cuenta en cuántos equipos está cada regla y desempata por severidad, CVSS e ID. Los empates son
@@ -146,8 +154,8 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
     ID "Genérico" y una descripción en español. "Invalid Traversal" o "URI Path Depth Exceeded" son
     la mayoría: jun y jul-2026 no tuvieron ningún evento de una regla numerada.
   - La descripción de una regla es la del catálogo de Trend Micro, en inglés y recortada a 160
-    caracteres (decisión del usuario); se puede reescribir en la revisión. El catálogo sale del caché,
-    sin descargar equipos (`trend_data.get_rules_catalog`).
+    caracteres (decisión del usuario); se puede reescribir en la revisión. El catálogo es el de hoy (caché
+    del día o descarga), sin descargar equipos (`trend_data.get_rules_catalog`).
   - El % es sobre el total de eventos del periodo, que también se puede corregir. Hay 5 motivos de
     reserva.
   - Se corrigió el CSS de la plantilla, que cortaba el contenido de las tarjetas.
@@ -165,6 +173,21 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
   - Revisión: una tabla por filial con 5 equipos de reserva; se puede quitar un equipo o corregir
     hostname, IP o eventos.
   - Guarda `top_equipos_intentos` en el histórico (el top 5 de cada filial).
+
+- **Top 3 CVE con más intentos** (fase 10, vista 11; el portal tenía la plantilla pero no el código):
+  - Cuenta los eventos de `dbIntrusion` del periodo por CVE dentro de cada filial. El CVE y la
+    severidad salen del catálogo de reglas (`get_rules_catalog`, campos `CVE` y `severity`), cruzando
+    el identifier de Reason.
+  - **Los eventos genéricos no cuentan**: no tienen regla ni CVE. Jul-2026 sale sin CVE en las 3
+    filiales, y cada filial sin CVE muestra un aviso.
+  - Una regla puede cubrir varios CVE (p. ej. 1005604): su evento suma a cada CVE, pero el total de
+    la filial cuenta eventos.
+  - Se reemplaza `const DATA` del script y se agregan `TOTALS` (total por filial) y `RULES` (regla
+    que detectó cada CVE, en lugar del adorno "sparkline"). La barra de búsqueda y orden se oculta.
+    Las filiales van una debajo de otra. Se corrigió la etiqueta "Critica" (sin tilde).
+  - Revisión: una tabla por filial (CVE, severidad, intentos, regla; 3 de reserva) y el total de
+    intentos por filial.
+  - Guarda `top_cves_intentos` en el histórico.
 
 ## Revisión de datos antes de generar
 

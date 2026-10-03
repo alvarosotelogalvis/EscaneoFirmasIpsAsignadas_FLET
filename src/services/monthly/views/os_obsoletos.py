@@ -16,6 +16,7 @@ import json
 from collections import Counter
 from datetime import date
 
+from src.config import Client
 from src.services.monthly import history
 from src.services.monthly.checklist_loader import ChecklistData, ChecklistError
 from src.services.monthly.review import INT, TEXT, Column, ReviewTable, ViewReview, history_data
@@ -137,7 +138,7 @@ def _dynamic_script(results: list[tuple[str, int]]) -> str:
 """
 
 
-def prepare(checklist: ChecklistData, start: date, end: date) -> ViewReview:
+def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
     results = compute_metrics(checklist, start, end)
     table = ReviewTable(
         key="so",
@@ -171,9 +172,5 @@ def render(review: ViewReview, start: date, end: date) -> str:
     doc = doc.replace("<body>", "<body>\n" + HEADER_HTML, 1)
     doc = doc.replace("</body>", _dynamic_script(results) + "</body>", 1)
 
-    history.record("os_obsoletos", start, end, history_data(review, _payload))
+    history.record("os_obsoletos", start, end, history_data(review, _payload), client=review.client)
     return doc
-
-
-def build(checklist: ChecklistData, start: date, end: date) -> str:
-    return render(prepare(checklist, start, end), start, end)

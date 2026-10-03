@@ -14,6 +14,8 @@ import asyncio
 import os
 import threading
 import time
+import webbrowser
+from datetime import datetime
 from pathlib import Path
 
 import flet as ft
@@ -22,6 +24,8 @@ import requests
 from src import theme
 from src.config import Client, ClientStore
 from src.services import vuln_assigner as va
+from src.services import vuln_history
+from src.services.data_freshness import is_today, today_file_time
 from src.services.report_builder import build_vuln_results_report, timestamped_filename
 from src.services.trendmicro_api import (
     OperationCancelled,
@@ -41,8 +45,10 @@ from src.services.vuln_csv_loader import (
     write_vuln_csv,
 )
 from src.ui.components import section_card, stat_tile
+from src.ui.fresh_data_dialog import ask_use_today_data
+from src.ui.history_dialog import open_vuln_history_dialog
 from src.ui.log_panel import LogPanel
-from src.utils.paths import vuln_output_dir
+from src.utils.paths import rules_cache_file, vuln_output_dir
 
 # Cada cuántos equipos se escribe el avance de la asignación en Actividad (para no saturarla).
 LOG_EVERY_COMPUTERS = 50
@@ -60,18 +66,21 @@ def _safe_name(name: str) -> str:
 
 
 class VulnManagementView:
-    def __init__(self, page: ft.Page, log_panel: LogPanel, store: ClientStore):
+    def __init__(self, page: ft.Page, log_panel: LogPanel, store: ClientStore, user_email: str):
         self.page = page
         self.log_panel = log_panel
         self.store = store
+        self.user_email = user_email  # queda en el histórico de cada asignación
+        self._purge_attempted = False
         self._busy = False
         self._cancel_event = threading.Event()
         self.selected_client_name: str | None = None
         self.csv_path: str | None = None
         # Solo se llena si el archivo pasó la validación completa; si no, queda vacío y no se puede seguir.
         self.csv_rows: list[VulnRow] = []
-        # (api, plan, momento) de la comprobación hecha al cargar el CSV; "Asignar" lo reutiliza una vez.
-        self._checked_plan: tuple[TrendMicroClient, va.Plan, float] | None = None
+        # (api, plan, monotonic, hora) de la comprobación hecha al cargar el CSV; "Asignar" la puede
+        # reutilizar una vez, si el usuario lo elige.
+        self._checked_plan: tuple[TrendMicroClient, va.Plan, float, datetime] | None = None
 
         self.client_dropdown = ft.Dropdown(
             label="Cliente",
@@ -100,6 +109,12 @@ class VulnManagementView:
             "Verificar reglas asignadas en equipos", icon=ft.Icons.FACT_CHECK_OUTLINED, disabled=True,
             tooltip="Revisa, sin cambiar nada, si los equipos del archivo ya tienen sus reglas.",
             on_click=lambda e: self.page.run_task(self._verify_async),
+        )
+
+        self.btn_history = ft.TextButton(
+            "Ver histórico", icon=ft.Icons.HISTORY, disabled=True,
+            tooltip="Asignaciones registradas del cliente: totales por mes y cada ejecución con su CSV.",
+            on_click=lambda e: self.page.run_task(self._show_history_async),
         )
 
         self.progress = ft.ProgressRing(width=18, height=18, stroke_width=2, visible=False)
@@ -166,6 +181,7 @@ class VulnManagementView:
                     ft.Row(
                         alignment=ft.MainAxisAlignment.END,
                         controls=[
+                            self.btn_history,
                             ft.TextButton(
                                 "Abrir carpeta de resultados", icon=ft.Icons.FOLDER_OPEN_OUTLINED,
                                 on_click=lambda e: os.startfile(vuln_output_dir()),
@@ -179,8 +195,35 @@ class VulnManagementView:
 
     def on_show(self) -> None:
         """Se llama cada vez que el usuario entra al módulo: refresca la lista de clientes por si se
-        editó desde 'Gestionar clientes'."""
+        editó desde 'Gestionar clientes' y, la primera vez, borra los CSV del histórico con más de un año."""
         self.refresh_clients()
+        if not self._purge_attempted:
+            self._purge_attempted = True
+            self.page.run_task(self._purge_history_async)
+
+    async def _purge_history_async(self) -> None:
+        try:
+            deleted = await asyncio.to_thread(vuln_history.purge_old)
+        except (ValueError, OSError) as ex:
+            self.log_panel.log(f"Vuln. Management · no se pudo revisar la retención del histórico: {ex}", "warning")
+            return
+        if deleted:
+            self.log_panel.log(
+                f"Vuln. Management · se borraron {deleted} CSV del histórico con más de un año "
+                "(sus ejecuciones y los totales del mes se conservan).",
+                "info",
+            )
+
+    async def _show_history_async(self) -> None:
+        client = self.store.get(self.selected_client_name or "")
+        if not client:
+            return
+        try:
+            data = await asyncio.to_thread(vuln_history.client_history, client.name)
+        except (ValueError, OSError) as ex:
+            self._notify("Histórico no disponible", str(ex))
+            return
+        open_vuln_history_dialog(self.page, client.name, data, vuln_history.csv_url, webbrowser.open)
 
     def refresh_clients(self) -> None:
         self.client_dropdown.options = self._client_options()
@@ -199,6 +242,7 @@ class VulnManagementView:
         self.btn_pick_csv.disabled = self._busy or not self.selected_client_name
         self.btn_assign.disabled = not ready
         self.btn_verify.disabled = not ready
+        self.btn_history.disabled = self._busy or not self.selected_client_name
         self.client_dropdown.disabled = self._busy
         self.progress.visible = self._busy
         self.cancel_button.visible = self._busy
@@ -416,15 +460,19 @@ class VulnManagementView:
         client = self.store.get(self.selected_client_name or "")
         if not client:
             return
+        force_rules = await self._choose_rules_source(client)
+        if force_rules is None:
+            self.log_panel.log("Comprobación de equipos y reglas cancelada; se hará al asignar o verificar.", "warning")
+            return
         self._set_busy(True, "Comprobando que los equipos y las reglas del archivo existan en la consola...")
         try:
-            api, plan = await self._prepare(client)
+            api, plan = await self._prepare(client, force_rules)
         except Exception as ex:  # noqa: BLE001
             self._handle_error(ex, "Comprobación de equipos y reglas")
             self.csv_info.value += " No se pudo comprobar que existan los equipos y reglas; se intentará de nuevo al asignar o verificar."
             self.page.update()
             return
-        self._checked_plan = (api, plan, time.monotonic())
+        self._checked_plan = (api, plan, time.monotonic(), datetime.now())
 
         counts = va.count_by_status(plan.results)
         total_hosts = len({row.hostname.casefold() for row in self.csv_rows})
@@ -519,8 +567,16 @@ class VulnManagementView:
         self.log_panel.log(message, level)
         self.page.update()
 
-    async def _prepare(self, client: Client) -> tuple[TrendMicroClient, va.Plan]:
-        """Catálogo de reglas (caché o descarga) + equipos actuales del cliente + cruce con el CSV."""
+    async def _choose_rules_source(self, client: Client) -> bool | None:
+        """Si hay reglas IPS de hoy en caché, pregunta si usarlas: True = descargarlas de nuevo,
+        False = usar las de hoy (o no hay de hoy y el cargador las descarga solo), None = cancelar."""
+        taken_at = today_file_time(rules_cache_file(client.name))
+        if taken_at is None:
+            return False
+        return await ask_use_today_data(self.page, f"las reglas IPS de {client.name}", taken_at, "alrededor de un minuto")
+
+    async def _prepare(self, client: Client, force_rules: bool = False) -> tuple[TrendMicroClient, va.Plan]:
+        """Catálogo de reglas (caché de hoy o descarga) + equipos actuales del cliente + cruce con el CSV."""
         api = TrendMicroClient(client.api_key, client.region)
         identifiers = {row.rule_identifier for row in self.csv_rows}
 
@@ -531,6 +587,7 @@ class VulnManagementView:
         rules = await asyncio.to_thread(
             va.load_or_download_rules, api, client.name, identifiers,
             lambda msg: self._status_from_thread(msg, "warning"), rules_progress, self._cancel_event.is_set,
+            force_rules,
         )
         if self._cancel_event.is_set():
             raise OperationCancelled()
@@ -561,7 +618,7 @@ class VulnManagementView:
             self.log_panel.log(f"Error inesperado en {action.lower()}: {ex}", "error")
             self._set_busy(False, "Ocurrió un error inesperado.")
 
-    def _write_outputs(self, prefix: str, client: Client, results: list[va.RowResult], title: str, summary) -> None:
+    def _write_outputs(self, prefix: str, client: Client, results: list[va.RowResult], title: str, summary) -> str:
         """Excel con el detalle y, si hay filas que vale la pena reintentar, un CSV con solo esas."""
         name = f"{prefix}_{_safe_name(client.name)}"
         excel_path = vuln_output_dir() / timestamped_filename(name)
@@ -569,6 +626,7 @@ class VulnManagementView:
         self.log_panel.log(f"Resultado guardado en {excel_path.name}.", "success")
 
         retry_rows = [r.row for r in results if r.status in va.RETRYABLE_STATUSES]
+        excel_name = excel_path.name
         if retry_rows:
             csv_path = vuln_output_dir() / timestamped_filename(f"Pendientes_{_safe_name(client.name)}", "csv")
             write_vuln_csv(retry_rows, csv_path)
@@ -577,6 +635,7 @@ class VulnManagementView:
                 "(cárgalo en este módulo para volver a asignarlas).",
                 "warning",
             )
+        return excel_name
 
     # ------------------------------------------------------------ verificar
 
@@ -584,11 +643,15 @@ class VulnManagementView:
         client = self.store.get(self.selected_client_name or "")
         if not client or not self.csv_rows:
             return
+        force_rules = await self._choose_rules_source(client)
+        if force_rules is None:
+            self.log_panel.log("Verificación cancelada.", "warning")
+            return
         self._set_stats([])
         self._set_busy(True, "Preparando verificación...")
         self.log_panel.log(f"Verificando reglas asignadas en {client.name} ({len(self.csv_rows)} filas)...", "info")
         try:
-            _, plan = await self._prepare(client)
+            _, plan = await self._prepare(client, force_rules)
             va.mark_for_verification(plan)
             counts = va.count_by_status(plan.results)
             not_found = counts.get(va.COMPUTER_NOT_FOUND, 0) + counts.get(va.DUPLICATE_HOSTNAME, 0)
@@ -618,16 +681,29 @@ class VulnManagementView:
         client = self.store.get(self.selected_client_name or "")
         if not client or not self.csv_rows:
             return
+        checked, self._checked_plan = self._checked_plan, None  # el plan se modifica al asignar: se usa una sola vez
+        reusable = checked and time.monotonic() - checked[2] <= CHECKED_PLAN_MAX_AGE_SECONDS and is_today(checked[3])
+        if reusable:
+            refresh = await ask_use_today_data(
+                self.page, f"los equipos y las reglas IPS de {client.name} (comprobación al cargar el archivo)",
+                checked[3], "unos minutos",
+            )
+            force_rules = bool(refresh)
+        else:
+            refresh = force_rules = await self._choose_rules_source(client)
+        if refresh is None:
+            self._checked_plan = checked  # no se usó: sigue disponible
+            self.log_panel.log(f"Asignación en {client.name} cancelada antes de empezar; no se cambió nada.", "warning")
+            return
         self._set_stats([])
         self._set_busy(True, "Preparando asignación...")
         self.log_panel.log(f"Preparando asignación de reglas IPS en {client.name} ({len(self.csv_rows)} filas)...", "info")
-        checked, self._checked_plan = self._checked_plan, None  # el plan se modifica al asignar: se usa una sola vez
         try:
-            if checked and time.monotonic() - checked[2] <= CHECKED_PLAN_MAX_AGE_SECONDS:
+            if reusable and not refresh:
                 api, plan = checked[0], checked[1]
                 self.log_panel.log("Se usan los equipos comprobados al cargar el archivo.", "info")
             else:
-                api, plan = await self._prepare(client)
+                api, plan = await self._prepare(client, force_rules)
         except Exception as ex:  # noqa: BLE001
             self._handle_error(ex, "Asignación")
             return
@@ -691,6 +767,22 @@ class VulnManagementView:
 
     async def _execute_assignment_async(self, api: TrendMicroClient, client: Client, plan: va.Plan) -> None:
         total = len(plan.pending)
+        # Toda asignación queda registrada (CSV, usuario y fecha) antes de cambiar nada en la consola.
+        self._set_busy(True, "Guardando el CSV en el histórico de Vuln. Management (SharePoint)...")
+        try:
+            run_id = await asyncio.to_thread(
+                vuln_history.start_run, client.name, self.user_email, self.csv_path, len(plan.results)
+            )
+        except (ValueError, OSError) as ex:
+            self.log_panel.log(f"No se pudo registrar la asignación en el histórico: {ex}", "error")
+            self._set_busy(False, "Asignación no iniciada: no se pudo registrar en el histórico.")
+            self._notify(
+                "Asignación no iniciada",
+                f"{ex}\n\nCada asignación debe quedar registrada en el histórico compartido, así que no se cambió "
+                "nada en la consola. Revisa la conexión con SharePoint e inténtalo de nuevo.",
+            )
+            return
+        self.log_panel.log("Asignación registrada en el histórico de Vuln. Management (copia del CSV guardada).", "info")
         self._set_busy(True, f"Asignando reglas: 0/{total} equipos...")
         self.log_panel.log(
             f"Asignando {plan.pending_rules_count} regla(s) en {total} equipo(s) de {client.name}...", "info"
@@ -718,10 +810,23 @@ class VulnManagementView:
                     result.status = va.NOT_PROCESSED
             outcome = va.AssignOutcome(aborted_reason=f"Error inesperado: {ex}")
 
+        excel_name = ""
         try:
-            await asyncio.to_thread(self._write_assignment_outputs, client, plan, outcome)
+            excel_name = await asyncio.to_thread(self._write_assignment_outputs, client, plan, outcome)
         except Exception as ex:  # noqa: BLE001
             self.log_panel.log(f"No se pudo guardar el Excel de resultado: {ex}", "error")
+
+        state = (
+            vuln_history.STOPPED if outcome.aborted_reason
+            else vuln_history.CANCELLED if outcome.cancelled
+            else vuln_history.FINISHED
+        )
+        try:
+            await asyncio.to_thread(vuln_history.finish_run, client.name, run_id, state, plan.results, excel_name)
+        except (ValueError, OSError) as ex:
+            self.log_panel.log(
+                f"La asignación se hizo, pero no se pudo guardar su resultado en el histórico: {ex}", "error"
+            )
 
         if outcome.aborted_reason:
             self.log_panel.log(f"Asignación detenida: {outcome.aborted_reason}", "error")
@@ -740,7 +845,7 @@ class VulnManagementView:
             self.log_panel.log(f"Asignación terminada en {client.name}.", "success")
             self._set_busy(False, "Asignación terminada.")
 
-    def _write_assignment_outputs(self, client: Client, plan: va.Plan, outcome: va.AssignOutcome) -> None:
+    def _write_assignment_outputs(self, client: Client, plan: va.Plan, outcome: va.AssignOutcome) -> str:
         counts = va.count_by_status(plan.results)
         not_found = counts.get(va.COMPUTER_NOT_FOUND, 0) + counts.get(va.DUPLICATE_HOSTNAME, 0)
         self._set_stats([
@@ -758,4 +863,4 @@ class VulnManagementView:
             ("Detenida por", outcome.aborted_reason or "—"),
             ("", ""),
         ] + sorted(counts.items())
-        self._write_outputs("Asignacion", client, plan.results, "Asignación de reglas IPS", summary)
+        return self._write_outputs("Asignacion", client, plan.results, "Asignación de reglas IPS", summary)

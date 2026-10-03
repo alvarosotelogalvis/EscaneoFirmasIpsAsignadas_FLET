@@ -1,17 +1,28 @@
 """Histórico de KPIs del informe mensual, compartido en SharePoint (historial_kpis_app.json).
 
 Sirve para comparar contra meses anteriores (p. ej. el delta de "Buen estado" de la vista de
-equipos, o los 3 últimos meses de la vista de reglas IPS). Formato:
+equipos, o los 3 últimos meses de la vista de reglas IPS). **Separado por cliente** (el que elige el
+usuario en el módulo): las comparaciones solo usan meses del mismo cliente y generar con un cliente
+nunca toca los datos de otro. Formato (versión 3):
 
     {
-      "version": 2,
-      "months": {
-        "2026-08": {
-          "equipos":   {"fecha_inicio": "...", "fecha_fin": "...", "fecha_generacion": "...", "data": {...}},
-          "licencias": {...}
+      "version": 3,
+      "clients": {
+        "bancolombia": {                      # client_key(nombre): sin mayúsculas ni espacios extra
+          "name": "Bancolombia",
+          "months": {
+            "2026-08": {
+              "equipos":   {"fecha_inicio": "...", "fecha_fin": "...", "fecha_generacion": "...", "data": {...}},
+              "licencias": {...}
+            }
+          }
         }
       }
     }
+
+La versión 2 (sin clientes, `{"version": 2, "months": {...}}`) se migra al leerla: todos esos meses
+son de Bancolombia (`LEGACY_CLIENT`), igual que el historial del portal original. Una versión
+anterior de la app que lea el formato 3 lo rechaza en vez de pisarlo.
 
 Diferencias intencionales con el historial del portal original (services/historico/), que tenía
 varios problemas:
@@ -22,150 +33,72 @@ varios problemas:
 - El mes de un registro es siempre el de **fecha_fin** del periodo (el original guardaba por
   fecha de inicio pero leía por fecha de fin).
 
-`import_legacy` trae el historial_kpis.json del portal original para no perder los meses previos.
-
-**Histórico compartido**: el archivo vive en la biblioteca de SharePoint sincronizada por OneDrive
-(`settings.DEFAULT_HISTORY_PATH`, junto al histórico del portal), para que cualquier compañero que
-genere el informe lea y escriba los mismos datos. La primera vez que no existe se crea solo
-(`ensure`), fusionando el histórico local que tenía la app antes (cache/informe_mensual/) con el
-del portal. Como es un archivo compartido:
-- si no se puede leer (carpeta no sincronizada, JSON dañado o a medio sincronizar) se levanta
-  `HistoryUnavailable` en vez de tratarlo como vacío, para no pisar los datos de todos;
-- cada escritura vuelve a leer el archivo justo antes y escribe en un temporal que luego
-  reemplaza al original, así no se pierde lo que otro compañero haya guardado entretanto.
+**Histórico compartido**: el archivo se lee y escribe directo en SharePoint (`settings.HISTORY_PATH`,
+junto al histórico del portal) con src/services/shared_store.py, para que cualquier compañero que
+genere el informe lea y escriba los mismos datos: si no se puede leer se levanta
+`HistoryUnavailable` en vez de tratarlo como vacío, y cada escritura se aplica sobre la última
+versión (si otro guardó entretanto, se vuelve a leer). La primera vez que no existe se crea solo
+(`ensure`), con el histórico local que tenía la app antes (cache/informe_mensual/) y el del portal
+(`import_legacy`).
 """
 
 import json
-import os
-import time
 from datetime import date, datetime
 from pathlib import Path
 
-from src.services.monthly.settings import LEGACY_HISTORY_PATH, MonthlyReportSettings
+from src.services import sharepoint
+from src.services.monthly.settings import HISTORY_PATH, LEGACY_HISTORY_PATH
+from src.services.shared_store import SharedFileUnavailable, client_key, read_json, update_json
 from src.utils.paths import kpi_history_file as local_history_file
 
 _META_KEYS = {"fecha_inicio", "fecha_fin", "fecha_generacion"}
-_WRITE_RETRIES = 5  # OneDrive puede tener el archivo bloqueado un momento mientras sincroniza
+VERSION = 3
+# Cliente de los históricos sin clientes: el v2 de la app y el historial del portal original.
+LEGACY_CLIENT = "Bancolombia"
+_WHAT = "el histórico de KPIs"
 
-
-class HistoryUnavailable(ValueError):
-    """No se pudo leer o escribir el histórico compartido; el mensaje es para el usuario."""
+# No se pudo leer o escribir el histórico compartido; el mensaje es para el usuario.
+HistoryUnavailable = SharedFileUnavailable
 
 
 def month_key(day: date) -> str:
     return day.strftime("%Y-%m")
 
 
-def history_file() -> Path:
-    return Path(MonthlyReportSettings.load().effective_history_path())
+def location() -> str:
+    """Dónde vive el histórico, para mostrarlo en la UI."""
+    return sharepoint.label(HISTORY_PATH)
 
 
-def _read(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as ex:
-        raise HistoryUnavailable(
-            f"No se pudo leer el histórico de KPIs ({path}): {ex}. Si OneDrive lo está sincronizando, "
-            "espera un momento e inténtalo de nuevo."
-        ) from ex
-    if not isinstance(data, dict) or not isinstance(data.get("months"), dict):
-        raise HistoryUnavailable(f"El histórico de KPIs ({path}) no tiene el formato esperado.")
-    return data
-
-
-def _write(path: Path, data: dict) -> None:
-    tmp = path.with_name(path.name + ".tmp")
-    for attempt in range(_WRITE_RETRIES):
-        try:
-            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-            os.replace(tmp, path)
-            return
-        except PermissionError:
-            if attempt == _WRITE_RETRIES - 1:
-                raise HistoryUnavailable(
-                    f"No se pudo guardar el histórico de KPIs ({path}): el archivo está bloqueado, "
-                    "posiblemente por la sincronización de OneDrive. Inténtalo de nuevo en un momento."
-                ) from None
-            time.sleep(0.5)
-
-
-def ensure() -> bool:
-    """Crea el histórico compartido si aún no existe (fusionando el local anterior de la app y el
-    del portal). Devuelve True si lo creó."""
-    path = history_file()
-    if path.exists():
-        return False
-    if not path.parent.exists():
-        raise HistoryUnavailable(
-            f"No se encontró la carpeta del histórico compartido: {path.parent}. Verifica que la "
-            "biblioteca de SharePoint 'Linea TrendMicro - Key_pass' esté sincronizada con OneDrive."
-        )
-    local = local_history_file()
-    data = _read(local) if local.exists() else {"version": 2, "months": {}}
-    data["version"] = 2
-    _write(path, data)
-    if LEGACY_HISTORY_PATH.exists():
-        import_legacy(LEGACY_HISTORY_PATH)  # solo agrega lo que falte: lo generado con la app gana
-    return True
-
-
-def _load() -> dict:
-    ensure()
-    return _read(history_file())
-
-
-def _save(data: dict) -> None:
-    _write(history_file(), data)
-
-
-def record(kind: str, start: date, end: date, data: dict) -> None:
-    """Guarda (o reemplaza) el KPI `kind` del mes de `end`."""
-    history = _load()
-    history["months"].setdefault(month_key(end), {})[kind] = {
-        "fecha_inicio": start.isoformat(),
-        "fecha_fin": end.isoformat(),
-        "fecha_generacion": datetime.now().isoformat(timespec="seconds"),
-        "data": data,
+def _validate(data) -> dict:
+    """Valida y migra a v3 lo leído (v2 -> v3, con esos meses en LEGACY_CLIENT)."""
+    valid = isinstance(data, dict) and (isinstance(data.get("clients"), dict) or isinstance(data.get("months"), dict))
+    if not valid:
+        raise HistoryUnavailable(f"El histórico de KPIs ({location()}) no tiene el formato esperado.")
+    if isinstance(data.get("clients"), dict):
+        return data
+    return {
+        "version": VERSION,
+        "clients": {client_key(LEGACY_CLIENT): {"name": LEGACY_CLIENT, "months": data.get("months", {})}},
     }
-    _save(history)
 
 
-def get(month: str, kind: str) -> dict | None:
-    entry = _load()["months"].get(month, {}).get(kind)
-    return entry["data"] if entry else None
+def _client_months(history: dict, client: str, create: bool = False) -> dict:
+    clients = history["clients"]
+    key = client_key(client)
+    if key not in clients:
+        if not create:
+            return {}
+        clients[key] = {"name": client, "months": {}}
+    return clients[key]["months"]
 
 
-def previous(month: str, kind: str) -> tuple[str, dict] | None:
-    """El registro de `kind` más reciente estrictamente anterior a `month` (no tiene que ser el
-    mes inmediatamente anterior: si un mes no se generó, se compara contra el último que sí)."""
-    months = _load()["months"]
-    earlier = sorted(m for m in months if m < month and kind in months[m])
-    if not earlier:
-        return None
-    last = earlier[-1]
-    return last, months[last][kind]["data"]
-
-
-def last_months(kind: str, n: int, up_to: str) -> list[tuple[str, dict]]:
-    """Hasta `n` meses con registro de `kind`, terminando en `up_to` (incluido), en orden cronológico."""
-    months = _load()["months"]
-    selected = sorted(m for m in months if m <= up_to and kind in months[m])[-n:]
-    return [(m, months[m][kind]["data"]) for m in selected]
-
-
-def months_count() -> int:
-    """Solo lee (no crea el histórico compartido si aún no existe; eso lo hace `ensure`)."""
-    path = history_file()
-    return len(_read(path)["months"]) if path.exists() else 0
-
-
-def import_legacy(path: str | Path) -> int:
-    """Importa el historial_kpis.json del portal Flask original ({mes: [evento, ...]}, cada evento
-    con un solo tipo de KPI). No pisa registros que ya existan en el histórico actual. Entre
-    varios eventos del mismo mes y tipo se queda con el de mayor rango de fechas y, a igualdad,
-    el generado más tarde. Devuelve cuántos registros (mes+tipo) se importaron."""
-    legacy = json.loads(Path(path).read_text(encoding="utf-8"))
-    if not isinstance(legacy, dict) or "months" in legacy:
+def _merge_legacy(history: dict, legacy: dict) -> int:
+    """Agrega a `history` (en LEGACY_CLIENT) los registros del historial del portal original
+    ({mes: [evento, ...]}, cada evento con un solo tipo de KPI) que aún no estén. Entre varios eventos
+    del mismo mes y tipo se queda con el de mayor rango de fechas y, a igualdad, el generado más
+    tarde. Devuelve cuántos registros (mes+tipo) agregó."""
+    if not isinstance(legacy, dict) or "months" in legacy or "clients" in legacy:
         raise ValueError("El archivo no tiene el formato del historial del portal original.")
 
     best: dict[tuple[str, str], dict] = {}
@@ -193,14 +126,111 @@ def import_legacy(path: str | Path) -> int:
                 if key not in best or candidate["_rank"] > best[key]["_rank"]:
                     best[key] = candidate
 
-    history = _load()
+    months = _client_months(history, LEGACY_CLIENT, create=True)
     imported = 0
     for (month, kind), entry in best.items():
-        month_entries = history["months"].setdefault(month, {})
+        month_entries = months.setdefault(month, {})
         if kind in month_entries:
             continue
-        entry.pop("_rank")
-        month_entries[kind] = entry
+        month_entries[kind] = {k: v for k, v in entry.items() if k != "_rank"}
         imported += 1
-    _save(history)
     return imported
+
+
+def ensure() -> bool:
+    """Crea el histórico compartido si aún no existe (con el local anterior de la app y el del
+    portal). Devuelve True si lo creó."""
+    if sharepoint.client().item(HISTORY_PATH) is not None:
+        return False
+    local = local_history_file()
+    initial = _validate(json.loads(local.read_text(encoding="utf-8"))) if local.exists() else {"version": VERSION, "clients": {}}
+    legacy = read_json(LEGACY_HISTORY_PATH, "el histórico del portal anterior")
+    if legacy is not None:
+        _merge_legacy(initial, legacy)  # solo agrega lo que falte: lo generado con la app gana
+    created = []
+
+    def mutate(data):
+        if data is not None:  # otro compañero lo creó entretanto: no se toca
+            return None
+        created.append(True)
+        return initial
+
+    update_json(HISTORY_PATH, _WHAT, mutate)
+    return bool(created)
+
+
+def _load() -> dict:
+    data = read_json(HISTORY_PATH, _WHAT)
+    if data is None:
+        ensure()
+        data = read_json(HISTORY_PATH, _WHAT)
+    return _validate(data)
+
+
+def record(kind: str, start: date, end: date, data: dict, *, client: str) -> None:
+    """Guarda (o reemplaza) el KPI `kind` del mes de `end` para `client`."""
+    if not client:
+        raise ValueError("No se puede guardar el KPI en el histórico sin un cliente.")
+    entry = {
+        "fecha_inicio": start.isoformat(),
+        "fecha_fin": end.isoformat(),
+        "fecha_generacion": datetime.now().isoformat(timespec="seconds"),
+        "data": data,
+    }
+
+    def mutate(current):
+        history = _validate(current) if current is not None else {"version": VERSION, "clients": {}}
+        _client_months(history, client, create=True).setdefault(month_key(end), {})[kind] = entry
+        return history
+
+    update_json(HISTORY_PATH, _WHAT, mutate)
+
+
+def get(month: str, kind: str, *, client: str) -> dict | None:
+    entry = _client_months(_load(), client).get(month, {}).get(kind)
+    return entry["data"] if entry else None
+
+
+def previous(month: str, kind: str, *, client: str) -> tuple[str, dict] | None:
+    """El registro de `kind` de `client` más reciente estrictamente anterior a `month` (no tiene
+    que ser el mes inmediatamente anterior: si un mes no se generó, se compara contra el último que sí)."""
+    months = _client_months(_load(), client)
+    earlier = sorted(m for m in months if m < month and kind in months[m])
+    if not earlier:
+        return None
+    last = earlier[-1]
+    return last, months[last][kind]["data"]
+
+
+def last_months(kind: str, n: int, up_to: str, *, client: str) -> list[tuple[str, dict]]:
+    """Hasta `n` meses de `client` con registro de `kind`, terminando en `up_to` (incluido), en orden cronológico."""
+    months = _client_months(_load(), client)
+    selected = sorted(m for m in months if m <= up_to and kind in months[m])[-n:]
+    return [(m, months[m][kind]["data"]) for m in selected]
+
+
+def client_months(client: str) -> dict:
+    """{mes: {kind: registro}} de `client` (para mostrar el histórico en la app)."""
+    return _client_months(_load(), client)
+
+
+def months_count(client: str) -> int:
+    """Meses con algún KPI de `client`."""
+    return len(client_months(client))
+
+
+def import_legacy(path: str | Path) -> int:
+    """Importa un historial_kpis.json del portal Flask original (archivo elegido por el usuario) en
+    el cliente `LEGACY_CLIENT`: el portal solo hacía el informe de Bancolombia. No pisa registros que
+    ya existan. Devuelve cuántos registros (mes+tipo) se importaron."""
+    legacy = json.loads(Path(path).read_text(encoding="utf-8"))
+    imported = []
+
+    def mutate(current):
+        history = _validate(current) if current is not None else {"version": VERSION, "clients": {}}
+        imported.clear()
+        imported.append(_merge_legacy(history, legacy))
+        return history if imported[0] else None
+
+    update_json(HISTORY_PATH, _WHAT, mutate)
+    return imported[0]
