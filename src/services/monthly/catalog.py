@@ -14,6 +14,7 @@ from src.services.monthly.views import (
     os_obsoletos,
     reglas_ips,
     top5_eventos,
+    top_equipos,
     top5_reglas,
     versiones_agentes,
 )
@@ -66,5 +67,9 @@ VIEWS: list[ReportView] = [
     _ported(
         top5_eventos, "top5_eventos_ips", 9, "Top 5 reglas IPS con más eventos",
         "Checklist · dbIntrusion + catálogo de reglas",
+    ),
+    _ported(
+        top_equipos, "top_equipos_intentos", 10, "Top 5 equipos con más intentos",
+        "Checklist · dbIntrusion + dbComputer",
     ),
 ]

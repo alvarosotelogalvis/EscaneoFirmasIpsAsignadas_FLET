@@ -7,24 +7,19 @@ El portal original es solo referencia: no se importa ni se modifica.
 Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la sección
 "Informe mensual" de [CLAUDE.md](../CLAUDE.md) y de [README.md](../README.md).
 
-## Dónde vamos (2026-10-02) — leer primero al retomar
+## Dónde vamos (2026-10-03) — leer primero al retomar
 
 **Estado de git**
 - `master` (`f97e2c2`) tiene las 7 vistas del portal, la revisión de datos en todas y el histórico
   compartido en SharePoint. Todo está probado por el usuario.
-- La rama de trabajo es **`informe-vistas-9-11`**, creada desde `master`. Tiene **la vista 9 sin
-  commit** (`top5_eventos.py`, `intrusion_common.py`, `trend_data.get_rules_catalog`, `catalog.py`,
-  este documento y CLAUDE.md).
-- Antes de seguir, el usuario debe probar la vista 9 (periodo 2026-08-01 a 2026-08-31). Si la
-  aprueba: commit de la vista 9 en esa rama.
+- La rama de trabajo es **`informe-vistas-9-11`**, creada desde `master`. Tiene la vista 9
+  commiteada (`cf40f4d`, aprobada por el usuario) y **la vista 10 sin commit** (`top_equipos.py`,
+  `catalog.py`, este documento y CLAUDE.md).
+- Antes de seguir, el usuario debe probar la vista 10 (periodo 2026-08-01 a 2026-08-31). Si la
+  aprueba: commit de la vista 10 en esa rama.
 
 **Siguientes pasos, en orden**
-1. **Vista 10 · Top equipos con más intentos** (`10TopEquiposMasIntentosFilialesv2.html`). Primero
-   leer la plantilla y mostrarle al usuario qué espera.
-   - Datos: `dbIntrusion`, columna **Maquina** (nombre corto) o **Computer** (FQDN, a veces con un
-     sufijo como "(Lotus Notes)"), agrupada por filial.
-   - Ago-2026: `vsr-bamnet` (BAM) 484, `SBMDEBAN09` (Bancolombia) 412, `SBSSAAZPROXI01` 100.
-   - Reutilizar `intrusion_common.period_events`.
+1. ~~Vista 10 · Top equipos con más intentos~~: hecha, pendiente de aprobación.
 2. **Vista 11 · CVEs con más intentos** (`11CvesMasIntentosv3.html`).
    - El CVE viene dentro de Reason solo en algunas reglas, p. ej. "(CVE-2021-44228)". Es mejor
      cruzar el identifier con el catálogo (`get_rules_catalog`, campo `CVE`, que es una lista).
@@ -157,6 +152,19 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
     reserva.
   - Se corrigió el CSS de la plantilla, que cortaba el contenido de las tarjetas.
   - Guarda `top5_eventos_ips` en el histórico.
+
+- **Top 5 equipos con más intentos** (fase 9, vista 10; el portal tenía la plantilla pero no el código):
+  - Cuenta los eventos de `dbIntrusion` del periodo por equipo (columna Maquina, nombre corto) dentro
+    de cada filial. Un bloque por filial: hostname, IP y eventos.
+  - La plantilla traía 4 bloques de ejemplo ("Banca Digital", "Retail"...): se reemplaza el grid por
+    uno de 3 columnas con `FILIALES`. Una filial sin eventos muestra un aviso; una con menos de 5
+    equipos muestra los que tenga.
+  - **La IP sale de dbComputer** ("Last IP Used" de la última foto hasta el fin del periodo), cruzando
+    por nombre corto. No de dbIntrusion: según la dirección del tráfico el equipo es origen o
+    destino, y Excel convirtió algunas IPs en números. En ago-2026 cruzaron todos los equipos.
+  - Revisión: una tabla por filial con 5 equipos de reserva; se puede quitar un equipo o corregir
+    hostname, IP o eventos.
+  - Guarda `top_equipos_intentos` en el histórico (el top 5 de cada filial).
 
 ## Revisión de datos antes de generar
 
