@@ -18,7 +18,8 @@ python -m venv .venv
 pip install -r requirements.txt
 
 python main.py          # run in development
-python build.py         # package to dist/GestorFirmasIPS.exe (flet pack / PyInstaller)
+python build.py         # package to dist/app/GestorFirmasIPS/ (flet pack / PyInstaller, onedir)
+python preparar_distribucion.py [--build]   # build + assets + config -> <OneDrive>\Apps\GestorFirmasIPS to share
 ```
 
 There is no test suite and no lint config in this repo.

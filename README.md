@@ -334,16 +334,18 @@ pip install pyinstaller pillow
 python build.py
 ```
 
-Genera `dist/GestorFirmasIPS/` (carpeta, modo "onedir" — usa `flet pack` / PyInstaller
+Genera `dist/app/GestorFirmasIPS/` (carpeta, modo "onedir" — usa `flet pack` / PyInstaller
 internamente; empaqueta también `msal` y `pywin32`, necesarios para el login y la migración
 legada de configs cifradas con DPAPI de versiones anteriores, ver [Seguridad](#seguridad)), con
 `GestorFirmasIPS.exe` adentro. Se usa onedir en vez de onefile a propósito: un `.exe` de un solo
 archivo se auto-extrae a una carpeta temporal distinta en cada arranque (varios segundos de
 demora y un re-escaneo de antivirus cada vez); onedir arranca casi al instante porque los
-archivos ya quedan descomprimidos en disco tras la primera instalación. Al distribuirlo, copia
-la carpeta `dist/GestorFirmasIPS/` completa (no solo el `.exe`) y, dentro de ella, copia también
-la carpeta `assets/` del proyecto junto al `.exe` (la app la busca ahí en tiempo de ejecución,
-no dentro del propio bundle).
+archivos ya quedan descomprimidos en disco tras la primera instalación. La salida va a
+`dist/app/` (no a `dist/`) porque `flet pack` borra la carpeta de salida completa antes de
+empaquetar; así no se lleva otras cosas guardadas en `dist/`. Para distribuirlo, usa
+`python preparar_distribucion.py` (ver la sección siguiente): arma una carpeta con la
+`dist/app/GestorFirmasIPS/` completa (no solo el `.exe`), la carpeta `assets/` junto al `.exe`
+(la app la busca ahí en tiempo de ejecución, no dentro del propio bundle) y `config/`.
 
 Nota: un `.exe` de PyInstaller sin firmar a veces dispara falsos positivos de antivirus/EDR
 corporativo. Pruébalo primero en la máquina de un compañero antes de repartirlo a todos.
@@ -354,15 +356,19 @@ corporativo. Pruébalo primero en la máquina de un compañero antes de repartir
 [Seguridad](#seguridad)), así que distribuirlos es simple — no hay ningún cifrado atado a tu
 cuenta de Windows que le impida a otra persona abrirlos en la suya:
 
-1. Entrégale la carpeta `dist/GestorFirmasIPS/` completa (contiene `GestorFirmasIPS.exe` + las
-   DLLs que necesita) + la carpeta `assets/` copiada junto al `.exe`.
-2. Entrégale también `config/clients.json` y `config/auth_config.json` (a partir de
-   `clients.example.json` / `auth_config.example.json` si arranca de cero), con las API keys y
-   las credenciales reales del tenant, y con el correo de esa persona ya incluido en
-   `authorized_users`. Envíaselos por un canal seguro (gestor de contraseñas de la empresa, o un
-   zip cifrado con contraseña compartida por otro canal) — no por correo o chat tal cual, porque
+1. Entrégale la carpeta que arma `python preparar_distribucion.py` (por defecto en
+   `<OneDrive>\Apps\GestorFirmasIPS`; `--build` recompila antes): `GestorFirmasIPS.exe` + las
+   DLLs de `_internal/` + `assets/` + `config/` + un `LEEME.txt`. Si la compartes en OneDrive,
+   hazlo solo con personas específicas y permiso "Puede ver"; volver a correr el script reemplaza
+   el contenido sin perder esos permisos. Cada persona la copia a su disco (fuera de OneDrive) y
+   la ejecuta desde ahí.
+2. Antes de correr el script, agrega el correo de esa persona en **Gestionar autenticación**: el
+   `config/auth_config.json` y el `config/clients.json` que viajan en la carpeta son copias de los
+   tuyos (con las API keys y las credenciales reales del tenant). Si la carpeta no va por OneDrive
+   con permisos restringidos, usa un canal seguro (gestor de contraseñas de la empresa, o un zip
+   cifrado con contraseña compartida por otro canal) — no por correo o chat tal cual, porque
    quedaría en el historial en texto plano.
-3. Esa persona coloca esos dos archivos en `config/` (junto al `.exe`) y abre la app.
+3. Esa persona copia la carpeta a su disco y abre `GestorFirmasIPS.exe`.
 
 Después de este primer arranque, para rotar el `client_secret` del tenant o agregar/editar
 clientes, cada persona usa **Gestionar autenticación** / **Gestionar clientes** directamente

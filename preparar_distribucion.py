@@ -1,12 +1,12 @@
 """Arma la carpeta de distribución de la app para compartir con el equipo (p. ej. en OneDrive).
 
 Uso:
-    python preparar_distribucion.py                 # usa el build actual de dist/
+    python preparar_distribucion.py                 # usa el build actual de dist/app/
     python preparar_distribucion.py --build         # recompila antes (python build.py)
     python preparar_distribucion.py --destino "D:\\otra\\ruta\\GestorFirmasIPS"
 
 Resultado (destino por defecto: <OneDrive>\\Apps\\GestorFirmasIPS):
-    GestorFirmasIPS.exe, _internal\\   <- de dist\\GestorFirmasIPS\\
+    GestorFirmasIPS.exe, _internal\\   <- de dist\\app\\GestorFirmasIPS\\
     assets\\                           <- la app la busca junto al .exe
     config\\auth_config.json, config\\clients.json
     LEEME.txt                          <- instrucciones para los compañeros
@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-DIST = ROOT / "dist" / "GestorFirmasIPS"
+DIST = ROOT / "dist" / "app" / "GestorFirmasIPS"
 EXE = DIST / "GestorFirmasIPS.exe"
 CONFIG_FILES = ("auth_config.json", "clients.json")
 

@@ -20,7 +20,7 @@ subprocess.run(
         "--add-data", "assets;assets",
         # Onedir en vez de onefile: evita que el .exe se auto-extraiga a una
         # carpeta temporal distinta en cada arranque (y que el antivirus la
-        # re-escanee cada vez). El resultado queda en dist/GestorFirmasIPS/
+        # re-escanee cada vez). El resultado queda en dist/app/GestorFirmasIPS/
         # (carpeta), no en un único .exe.
         "-D",
         # Sin UPX: evita el costo de descomprimir DLLs al cargar y reduce
@@ -28,12 +28,17 @@ subprocess.run(
         # (con "=" porque argparse trata un valor que empieza con "--" como
         # una opción nueva si va separado por espacio)
         "--pyinstaller-build-args=--noupx",
+        # Salida en dist/app/ (no en dist/): flet borra la carpeta de salida completa antes de
+        # empaquetar, y así no se lleva otras cosas guardadas en dist/ (p. ej. versiones viejas).
+        # -y: sin preguntar (para poder correrlo desde preparar_distribucion.py).
+        "--distpath", "dist/app",
+        "-y",
     ],
     check=True,
 )
 
 print(
-    "\nListo. El ejecutable quedó en dist/GestorFirmasIPS/ (carpeta, no un solo .exe).\n"
-    "Para distribuir: copia esa carpeta completa junto con assets/ (ver README,\n"
+    "\nListo. El ejecutable quedó en dist/app/GestorFirmasIPS/ (carpeta, no un solo .exe).\n"
+    "Para distribuir: python preparar_distribucion.py (ver README,\n"
     "seccion 'Distribuir a un companero')."
 )
