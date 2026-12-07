@@ -174,10 +174,11 @@ class TrendMicroClient:
             return None
         return body.get("assignedRuleIDs") if isinstance(body, dict) else None
 
-    def fetch_computers_ips(self, on_progress=None, should_cancel=None) -> list:
-        """Equipos del cliente solo con sus datos básicos y el módulo de Intrusion Prevention
-        (`intrusionPrevention.ruleIDs`), paginando por ID de `COMPUTERS_PAGE_SIZE` en
-        `COMPUTERS_PAGE_SIZE`.
+    def fetch_computers_ips(self, on_progress=None, should_cancel=None, expand=("intrusionPrevention",)) -> list:
+        """Equipos del cliente con sus datos básicos y los módulos de `expand` (por defecto solo
+        Intrusion Prevention: `intrusionPrevention.ruleIDs`), paginando por ID de
+        `COMPUTERS_PAGE_SIZE` en `COMPUTERS_PAGE_SIZE`. Cada valor de `expand` va como parámetro
+        repetido (la API no acepta valores separados por comas).
 
         A diferencia de `fetch_computers` (un único GET con todos los módulos, que en consolas
         grandes tarda más que el timeout), cada página es liviana y se reintenta por separado.
@@ -191,7 +192,7 @@ class TrendMicroClient:
                 "sortByObjectID": True,
             }
             resp = self._post_with_retry(
-                "/computers/search", payload, params={"expand": "intrusionPrevention"},
+                "/computers/search", payload, params={"expand": list(expand)},
                 timeout=COMPUTERS_TIMEOUT, should_cancel=should_cancel,
             )
             computers = resp.json().get("computers", [])

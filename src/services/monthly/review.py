@@ -115,11 +115,14 @@ class ViewReview:
             t.restore()
 
 
-def history_data(review: ViewReview, payload: Callable[[dict[str, list[dict]]], dict]) -> dict:
+def history_data(
+    review: ViewReview, payload: Callable[[dict[str, list[dict]]], dict], tables: list[str] | None = None,
+) -> dict:
     """Lo que se guarda en el histórico: `payload` aplicado a los datos corregidos y, si hubo
-    cambios, también al cálculo original, para poder auditar."""
+    cambios, también al cálculo original, para poder auditar. Con `tables`, solo cuentan los
+    cambios de esas tablas (para vistas con tablas que no son del mes del periodo)."""
     data = payload(review.current())
-    changes = review.changes()
+    changes = review.changes() if tables is None else [c for t in tables for c in review.table(t).changes()]
     if changes:
         data["editado"] = True
         data["calculado"] = payload(review.calculated())

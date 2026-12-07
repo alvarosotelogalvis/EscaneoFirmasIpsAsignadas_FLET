@@ -1,8 +1,7 @@
 """Vista 8 — Intentos de intrusión.
 
 Portada de ModuloConstruirVistaIntentosIntrusion del portal original. Por filial cuenta los
-eventos de dbIntrusion del periodo, cuántos son Critical/High y cuántos de esos tienen
-Action = "Reset"; reemplaza el `const data = [...]` del <script> de 8ComponentesIPSV3.html, que
+eventos de dbIntrusion del periodo, cuántos son Critical/High y cuántos tienen Action = "Reset"; reemplaza el `const data = [...]` del <script> de 8ComponentesIPSV3.html, que
 dibuja una tarjeta por filial.
 
 A diferencia de dbComputer, aquí cada fila es un evento, así que se cuentan todas las del periodo
@@ -14,6 +13,10 @@ Diferencias con el original:
   Banistmo) no se cuentan: la plantilla tiene colores solo para 3 tarjetas.
 - Los porcentajes de una tarjeta en 0 se muestran como 0.0% (el original daba NaN%).
 - La columna de severidad se acepta como "Serveridad" (checklist real) o "Severidad".
+- "Con reset" cuenta todos los eventos con Action = "Reset", sin importar la severidad (decisión
+  del usuario). El original solo contaba los Critical/High, pero en el checklist real la severidad
+  viene como "Severidad desconocida" o "0", así que siempre daba 0; casi todos los eventos son
+  Reset, por lo que suele coincidir con el total.
 
 Revisable (ver review.py): total, críticos/altos y con reset por filial; los % se recalculan.
 """
@@ -70,8 +73,8 @@ def compute_metrics(checklist: ChecklistData, start: date, end: date) -> list[di
         bank["total"] += 1
         if str(row[severity_idx] or "").strip().lower() in CRITICAL_HIGH:
             bank["critAlt"] += 1
-            if str(row[action_idx] or "").strip().lower() == RESET:
-                bank["accion"] += 1
+        if str(row[action_idx] or "").strip().lower() == RESET:
+            bank["accion"] += 1
     return [{"linea": key, **counts[key.upper()]} for key, _ in FILIALES]
 
 

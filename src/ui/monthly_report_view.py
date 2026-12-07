@@ -4,6 +4,10 @@ src/services/monthly/catalog.py). Ninguna vista se genera sin un cliente elegido
 que consultan Trend Micro usan su API key y región, y todas guardan su KPI en el histórico de ese
 cliente.
 
+El checklist es un Excel local que el usuario elige para cada cliente (se recuerda el último por
+cliente y, al elegir el cliente, se pregunta si usar ese mismo u otro). Ninguna vista se genera sin
+un checklist cargado para el cliente elegido. El histórico de KPIs sigue en SharePoint.
+
 Comparte el panel de Actividad con el resto de la app, pero lleva su propio estado de ocupado:
 así una carga del checklist en curso no bloquea el módulo de firmas, y viceversa.
 """
@@ -11,6 +15,7 @@ así una carga del checklist en curso no bloquea el módulo de firmas, y vicever
 import asyncio
 import calendar
 from datetime import date, datetime
+from pathlib import Path
 
 import flet as ft
 
@@ -20,10 +25,9 @@ from src.services.monthly import history, trend_data
 from src.services.monthly.catalog import HISTORY_TITLES, VIEWS, ReportView
 from src.services.monthly.review import ViewReview
 from src.services.monthly.checklist_loader import DATA_SHEETS, ChecklistData, ChecklistError, load_checklist
-from src.services import sharepoint
-from src.services.monthly.settings import CHECKLIST_PATH, MonthlyReportSettings
+from src.services.monthly.settings import MonthlyReportSettings
 from src.services.monthly.templates import open_in_browser, save_view
-from src.ui.fresh_data_dialog import ask_use_today_data
+from src.ui.fresh_data_dialog import choose_trend_refresh
 from src.ui.history_dialog import open_monthly_history_dialog
 from src.ui.components import section_card, stat_tile, step_badge
 from src.ui.log_panel import LogPanel
@@ -44,17 +48,22 @@ class MonthlyReportView:
         self.selected_client_name: str | None = None
         self.settings = MonthlyReportSettings.load()
         self.checklist: ChecklistData | None = None
+        self.checklist_client: str | None = None  # cliente (en minúsculas) para el que se cargó self.checklist
         self._busy = False
-        self._auto_load_attempted = False
+        self._history_checked = False
         self._history_months: int | None = None  # del cliente elegido; se consulta en SharePoint aparte
 
-        # El checklist se lee siempre de SharePoint (la información debe estar centralizada).
-        self.checklist_location = ft.Text(
-            f"Checklist: {sharepoint.label(CHECKLIST_PATH)}", size=12, expand=True, selectable=True,
-        )
+        # El checklist es un Excel local elegido por el usuario para cada cliente.
+        self.checklist_location = ft.Text("", size=12, expand=True, selectable=True)
         self.btn_load = ft.FilledButton(
-            "Cargar datos", icon=ft.Icons.DOWNLOAD_OUTLINED, on_click=self._on_load_click,
-            tooltip="Vuelve a consultar el checklist en SharePoint (solo lo descarga si cambió).",
+            "Seleccionar checklist…", icon=ft.Icons.FILE_OPEN_OUTLINED,
+            on_click=lambda e: self.page.run_task(self._pick_checklist_async),
+            tooltip="Elige el Excel del checklist del cliente seleccionado.",
+        )
+        self.btn_reload = ft.TextButton(
+            "Recargar", icon=ft.Icons.REFRESH,
+            on_click=lambda e: self.page.run_task(self._reload_async),
+            tooltip="Vuelve a leer el mismo archivo (por si lo modificaste).",
         )
         self.btn_import_history = ft.TextButton(
             "Importar histórico anterior",
@@ -107,6 +116,7 @@ class MonthlyReportView:
     # ------------------------------------------------------------------ UI
 
     def build(self) -> ft.Control:
+        self._refresh_source(update=False)
         self._refresh_stats(update=False)
         self._refresh_views(update=False)
 
@@ -114,11 +124,11 @@ class MonthlyReportView:
             self.page,
             title="Datos de origen",
             icon=ft.Icons.TABLE_CHART_OUTLINED,
-            subtitle="Checklist CWS Global (Excel) e histórico de KPIs de meses anteriores, ambos en SharePoint.",
+            subtitle="Checklist del cliente (Excel en tu equipo) e histórico de KPIs de meses anteriores (en SharePoint).",
             content=ft.Column(
                 spacing=7,
                 controls=[
-                    ft.Row(spacing=5, controls=[self.checklist_location, self.btn_load]),
+                    ft.Row(spacing=5, controls=[self.checklist_location, self.btn_reload, self.btn_load]),
                     self._stats_row,
                     ft.Row(
                         alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
@@ -221,6 +231,8 @@ class MonthlyReportView:
             self.selected_client_name = None
             self.client_dropdown.value = None
         self.btn_view_history.disabled = self._busy or not self.selected_client_name
+        self._drop_checklist_of_other_client()
+        self._refresh_source(update=False)
         self._refresh_stats(update=False)
         self._refresh_views(update=False)
         self.page.update()
@@ -230,9 +242,114 @@ class MonthlyReportView:
         self.btn_view_history.disabled = self._busy or not self.selected_client_name
         self.log_panel.log(f"Informe mensual · cliente seleccionado: {self.selected_client_name}", "info")
         self._history_months = None
+        self._drop_checklist_of_other_client()
+        self._refresh_source(update=False)
         self._refresh_stats(update=False)
         self._refresh_views()
         self.page.run_task(self._refresh_history_count_async)
+        if self.selected_client_name and not self._checklist_ready():
+            self._ask_checklist(self.selected_client_name)
+
+    # ------------------------------------------------------------ checklist
+
+    def _checklist_ready(self) -> bool:
+        """Hay un checklist cargado y es del cliente elegido."""
+        return bool(
+            self.checklist and self.selected_client_name
+            and self.checklist_client == self.selected_client_name.casefold()
+        )
+
+    def _drop_checklist_of_other_client(self) -> None:
+        """Un checklist es de un cliente: al cambiar de cliente no se reutiliza (y se libera la memoria)."""
+        if self.checklist and not self._checklist_ready():
+            self.checklist = None
+            self.checklist_client = None
+            self.status_text.value = "Carga el checklist del cliente para comenzar."
+
+    def _remembered_checklist(self, client: str) -> Path | None:
+        """Último checklist elegido para `client`, si el archivo todavía existe."""
+        saved = self.settings.checklist_for(client)
+        if saved and Path(saved).is_file():
+            return Path(saved)
+        return None
+
+    def _refresh_source(self, update: bool = True) -> None:
+        client = self.selected_client_name
+        if not client:
+            text = "Checklist: elige primero el cliente del informe."
+        elif self._checklist_ready():
+            text = f"Checklist de {client}: {self.checklist.source_path}"
+        else:
+            remembered = self._remembered_checklist(client)
+            text = f"Checklist de {client}: sin cargar" + (f" (último usado: {remembered.name})" if remembered else "")
+        self.checklist_location.value = text
+        self.btn_load.disabled = self._busy or not client
+        self.btn_reload.disabled = self._busy or not self._checklist_ready()
+        if update:
+            self.page.update()
+
+    def _ask_checklist(self, client: str) -> None:
+        """Al elegir un cliente sin checklist cargado: ofrece el último archivo usado para él (con su
+        fecha de modificación, para notar si es el del mes anterior) o elegir otro."""
+        remembered = self._remembered_checklist(client)
+
+        def close_then(action=None, *args):
+            def handler(e):
+                self.page.pop_dialog()
+                if action:
+                    self.page.run_task(action, *args)
+            return handler
+
+        if remembered:
+            modified = datetime.fromtimestamp(remembered.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+            content = ft.Column(
+                tight=True, spacing=6, width=480,
+                controls=[
+                    ft.Text(f"Último checklist usado para {client}:", selectable=True),
+                    ft.Text(remembered.name, weight=ft.FontWeight.W_600, selectable=True),
+                    ft.Text(f"Carpeta: {remembered.parent}", size=12, color=theme.MUTED_LIGHT, selectable=True),
+                    ft.Text(f"Modificado: {modified}", size=12, color=theme.MUTED_LIGHT, selectable=True),
+                    ft.Text("Si ya tienes el de este mes, elige el archivo nuevo.", size=12, selectable=True),
+                ],
+            )
+            actions = [
+                ft.TextButton("Ahora no", on_click=close_then()),
+                ft.TextButton("Elegir otro…", on_click=close_then(self._pick_checklist_async)),
+                ft.FilledButton("Usar este", on_click=close_then(self._load_async, remembered, client)),
+            ]
+        else:
+            content = ft.Text(
+                f"Selecciona el Excel del checklist de {client} para poder generar las vistas.",
+                selectable=True, width=480,
+            )
+            actions = [
+                ft.TextButton("Ahora no", on_click=close_then()),
+                ft.FilledButton("Seleccionar…", on_click=close_then(self._pick_checklist_async)),
+            ]
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text("Checklist del informe", selectable=True), content=content, actions=actions,
+        ))
+
+    async def _pick_checklist_async(self) -> None:
+        client = self.selected_client_name
+        if not client or self._busy:
+            return
+        remembered = self._remembered_checklist(client)
+        files = await ft.FilePicker().pick_files(
+            dialog_title=f"Checklist de {client}",
+            initial_directory=str(remembered.parent) if remembered else None,
+            file_type=ft.FilePickerFileType.CUSTOM,
+            allowed_extensions=["xlsx", "xlsm"],
+        )
+        if not files or not files[0].path:
+            return
+        if client != self.selected_client_name:  # cambió de cliente con el selector abierto
+            return
+        await self._load_async(Path(files[0].path), client)
+
+    async def _reload_async(self) -> None:
+        if self._checklist_ready():
+            await self._load_async(Path(self.checklist.source_path), self.selected_client_name)
 
     async def _show_history_async(self) -> None:
         client = self._selected_client()
@@ -250,14 +367,12 @@ class MonthlyReportView:
 
     def on_show(self) -> None:
         """Se llama cada vez que el usuario entra al módulo: refresca los clientes y, la primera vez,
-        revisa el histórico compartido y carga el checklist de SharePoint (desde el caché si el Excel
-        no cambió allí)."""
+        revisa el histórico compartido. El checklist no se carga solo: se pide al elegir el cliente."""
         self.refresh_clients()
-        if self._auto_load_attempted or self._busy or self.checklist:
+        if self._history_checked:
             return
-        self._auto_load_attempted = True
+        self._history_checked = True
         self.page.run_task(self._check_history_async)
-        self.page.run_task(self._load_async)
 
     def _refresh_stats(self, update: bool = True) -> None:
         """Los contadores reflejan solo las filas dentro del periodo elegido (el checklist completo
@@ -268,7 +383,7 @@ class MonthlyReportView:
 
         counts: dict[str, int | None] = {}
         for sheet in DATA_SHEETS:
-            if not self.checklist or sheet not in self.checklist.tables or not period_ok:
+            if not self._checklist_ready() or sheet not in self.checklist.tables or not period_ok:
                 counts[sheet] = None
             else:
                 table = self.checklist.tables[sheet]
@@ -284,8 +399,8 @@ class MonthlyReportView:
             stat_tile("Meses en histórico del cliente", history_months, ft.Icons.HISTORY, theme.ACCENT),
         ]
 
-        if not self.checklist:
-            self.coverage_text.value = "Sin datos cargados."
+        if not self._checklist_ready():
+            self.coverage_text.value = "Sin checklist cargado."
         elif not period_ok:
             self.coverage_text.value = "Periodo inválido: revisa las fechas."
         else:
@@ -313,8 +428,12 @@ class MonthlyReportView:
         if ready:
             action = ft.FilledButton(
                 "Generar", icon=ft.Icons.OPEN_IN_BROWSER,
-                disabled=self._busy or self.checklist is None or not self.selected_client_name,
-                tooltip=None if self.selected_client_name else "Elige primero el cliente del informe.",
+                disabled=self._busy or not self._checklist_ready(),
+                tooltip=(
+                    None if self._checklist_ready()
+                    else "Carga primero el checklist del cliente." if self.selected_client_name
+                    else "Elige primero el cliente del informe."
+                ),
                 on_click=lambda e, v=view: self.page.run_task(self._generate_async, v),
             )
         else:
@@ -355,7 +474,7 @@ class MonthlyReportView:
         self.progress.visible = busy
         if status:
             self.status_text.value = status
-        self.btn_load.disabled = busy
+        self._refresh_source(update=False)
         self.btn_import_history.disabled = busy
         self.btn_view_history.disabled = busy or not self.selected_client_name
         self.review_check.disabled = busy
@@ -412,12 +531,9 @@ class MonthlyReportView:
 
     # ------------------------------------------------------------ acciones
 
-    def _on_load_click(self, e) -> None:
-        self.page.run_task(self._load_async)
-
-    async def _load_async(self) -> None:
-        self._set_busy(True, "Cargando checklist...")
-        self.log_panel.log("Cargando checklist del informe mensual...", "info")
+    async def _load_async(self, path: Path, client: str) -> None:
+        self._set_busy(True, f"Cargando checklist de {client}...")
+        self.log_panel.log(f"Cargando checklist de {client}: {path}", "info")
 
         def progress_cb(message: str):
             self.status_text.value = message
@@ -425,7 +541,9 @@ class MonthlyReportView:
             self.page.update()
 
         try:
-            self.checklist = await asyncio.to_thread(load_checklist, progress_cb)
+            data = await asyncio.to_thread(load_checklist, path, progress_cb)
+            self.checklist, self.checklist_client = data, client.casefold()
+            self.settings.remember_checklist(client, data.source_path)
             if self.checklist.missing_sheets:
                 self.log_panel.log(
                     "El checklist no tiene estas hojas (las vistas que dependen de ellas no podrán generarse): "
@@ -437,6 +555,7 @@ class MonthlyReportView:
         except ChecklistError as ex:
             self.log_panel.log(str(ex), "error")
             self._set_busy(False, "No se pudo cargar el checklist.")
+            self._notify(str(ex))
         except Exception as ex:  # noqa: BLE001
             self.log_panel.log(f"Error inesperado cargando el checklist: {ex}", "error")
             self._set_busy(False, "Ocurrió un error inesperado.")
@@ -484,27 +603,16 @@ class MonthlyReportView:
         """Antes de generar una vista con datos de Trend Micro: True = consultar la API, False = usar
         los datos de hoy, None = cancelar. Sin datos de hoy no se pregunta: se consulta la API (nunca
         se usan datos de días anteriores)."""
-        try:
-            taken_at = await asyncio.to_thread(trend_data.today_data_time, view.trend, client)
-        except ValueError as ex:
-            self._report_failure(view, ex)
-            return None
-        if taken_at is None:
-            self.log_panel.log("No hay datos de Trend Micro de hoy: se consultan en la API.", "info")
-            return False  # los getters de trend_data consultan la API por su cuenta
-        what = "los equipos y las reglas IPS" if view.trend == trend_data.SNAPSHOT else "el catálogo de reglas IPS"
         duration = "varios minutos" if view.trend == trend_data.SNAPSHOT else "alrededor de un minuto"
-        refresh = await ask_use_today_data(self.page, f"{what} de {client.name}", taken_at, duration)
+        refresh = await choose_trend_refresh(self.page, client.name, trend_data.KINDS[view.trend], duration)
         if refresh is None:
             self.log_panel.log(f"Generación de '{view.title}' cancelada.", "warning")
             self._set_busy(False, "Generación cancelada.")
-        elif not refresh:
-            self.log_panel.log(f"Se usan los datos de Trend Micro de hoy ({taken_at:%H:%M}).", "info")
         return refresh
 
     async def _generate_async(self, view: ReportView) -> None:
         period = self._read_period()
-        if not period or not self.checklist:
+        if not period or not self._checklist_ready():
             return
         start, end = period
         client = self._selected_client()

@@ -186,6 +186,27 @@ def record(kind: str, start: date, end: date, data: dict, *, client: str) -> Non
     update_json(HISTORY_PATH, _WHAT, mutate)
 
 
+def correct(kind: str, month: str, data: dict, changes: list[str], *, client: str) -> None:
+    """Corrige a mano el KPI `kind` ya guardado de un mes anterior de `client` (desde la revisión
+    de otro mes). Conserva su periodo, deja el primer cálculo en `calculado` y acumula `cambios`,
+    igual que una vista editada al generarse (ver review.history_data)."""
+    if not client:
+        raise ValueError("No se puede corregir el histórico sin un cliente.")
+
+    def mutate(current):
+        history = _validate(current) if current is not None else {"version": VERSION, "clients": {}}
+        entry = _client_months(history, client).get(month, {}).get(kind)
+        if entry is None:
+            raise ValueError(f"No hay registro de '{kind}' en {month} para {client}: no se puede corregir.")
+        old = entry["data"]
+        calculated = old.get("calculado") or {k: v for k, v in old.items() if k not in ("editado", "calculado", "cambios")}
+        entry["data"] = {**data, "editado": True, "calculado": calculated, "cambios": old.get("cambios", []) + changes}
+        entry["fecha_edicion"] = datetime.now().isoformat(timespec="seconds")
+        return history
+
+    update_json(HISTORY_PATH, _WHAT, mutate)
+
+
 def get(month: str, kind: str, *, client: str) -> dict | None:
     entry = _client_months(_load(), client).get(month, {}).get(kind)
     return entry["data"] if entry else None

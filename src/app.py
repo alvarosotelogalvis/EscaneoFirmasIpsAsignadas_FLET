@@ -28,6 +28,7 @@ from src.ui.components import menu_item, role_chip, section_card, side_menu, sta
 from src.ui.log_panel import LogPanel
 from src.ui.login_view import LoginView
 from src.ui.monthly_report_view import MonthlyReportView
+from src.ui.trend_explorer_view import TrendExplorerView
 from src.ui.vuln_management_view import VulnManagementView
 from src.utils.paths import (
     assets_dir,
@@ -66,6 +67,7 @@ class AppController:
         self._help_expanded = False
         self._active_module = "firmas"
         self.monthly_view: MonthlyReportView | None = None
+        self.explorer_view: TrendExplorerView | None = None
         self.vuln_view: VulnManagementView | None = None
 
         self.log_panel = LogPanel()
@@ -196,6 +198,10 @@ class AppController:
                 ft.Icons.CALENDAR_MONTH_OUTLINED, "Informe mensual", active=self._active_module == "informe",
                 on_click=lambda e: self._select_module("informe"),
             ),
+            menu_item(
+                ft.Icons.TRAVEL_EXPLORE, "Datos de Trend Micro", active=self._active_module == "datos", badge="Nuevo",
+                on_click=lambda e: self._select_module("datos"),
+            ),
             config_header,
             self._config_submenu,
             help_header,
@@ -221,6 +227,13 @@ class AppController:
                 self._vuln_panel = self.vuln_view.build()
             self._module_container.content = self._vuln_panel
             self._module_container.expand = 14
+        elif module == "datos":
+            if self.explorer_view is None:
+                self.explorer_view = TrendExplorerView(self.page, self.log_panel, self.store)
+                self._explorer_panel = self.explorer_view.build()
+            self._module_container.content = self._explorer_panel
+            # Las tablas son anchas: más espacio que los demás módulos (Actividad queda más angosta).
+            self._module_container.expand = 22
         else:
             self._module_container.content = self._firmas_panel
             self._module_container.expand = 9
@@ -228,6 +241,8 @@ class AppController:
         self.page.update()
         if module == "informe":
             self.monthly_view.on_show()
+        elif module == "datos":
+            self.explorer_view.on_show()
         elif module == "vuln":
             self.vuln_view.on_show()
 
@@ -316,8 +331,9 @@ class AppController:
             (
                 "Revisa la comprobación",
                 "Al cargar el archivo, la app comprueba que los equipos (por hostname) y las reglas existan "
-                "en la consola del cliente; si faltan las reglas en caché o hay reglas nuevas, las descarga "
-                "primero. Lo que no exista se muestra en un aviso y esas filas se omitirán.",
+                "en la consola del cliente. Si ya hay equipos y reglas consultados hoy, pregunta si usarlos o "
+                "consultar de nuevo (también al verificar y al asignar); si el archivo trae reglas nuevas, "
+                "descarga el catálogo. Lo que no exista se muestra en un aviso y esas filas se omitirán.",
             ),
             (
                 "Asigna las reglas",
@@ -657,6 +673,8 @@ class AppController:
                 self.vuln_view.refresh_clients()
             if self.monthly_view is not None:
                 self.monthly_view.refresh_clients()
+            if self.explorer_view is not None:
+                self.explorer_view.refresh_clients()
             self.page.update()
 
         open_clients_dialog(self.page, self.store, on_change)

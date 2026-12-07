@@ -15,7 +15,10 @@ Diferencias con el original:
   la plantilla (Enero 1000/3000...).
 - No se escriben los JSON de auditoría (reglasIps.json, computers.json, reglas_usadas.json).
 
-Revisable (ver review.py): usadas y total del mes del periodo; el % de su dona se recalcula.
+Revisable (ver review.py): usadas y total del mes del periodo y, en otra tabla, de los meses
+anteriores que salen en las otras donas (los leídos del histórico). Un mes anterior editado se
+corrige en el histórico (`history.correct`, con su cálculo previo y los cambios); el % de cada
+dona se recalcula.
 """
 
 from datetime import date
@@ -46,7 +49,7 @@ def compute_metrics(client: Client) -> dict:
     return {
         "total": total,
         "usadas": len(used),
-        "porcentaje": round(len(used) / total * 100, 1) if total else 0,
+        "porcentaje": _percentage(len(used), total),
     }
 
 
@@ -60,31 +63,73 @@ def _month_label(month: str) -> str:
     return f"{MONTH_NAMES[int(number) - 1]} {year}"
 
 
+def _percentage(used: int, total: int) -> float:
+    return round(used / total * 100, 1) if total else 0
+
+
 def _payload(tables: dict[str, list[dict]]) -> dict:
     row = tables["mes"][0]
     total, used = row["total"], row["usadas"]
-    return {"total": total, "usadas": used, "porcentaje": round(used / total * 100, 1) if total else 0}
+    return {"total": total, "usadas": used, "porcentaje": _percentage(used, total)}
+
+
+def _columns() -> list[Column]:
+    return [
+        Column("mes", "Mes", TEXT, editable=False, width=160),
+        Column("usadas", "Reglas usadas", INT, width=120),
+        Column("total", "Total del catálogo", INT, width=140),
+    ]
 
 
 def prepare(checklist: ChecklistData, start: date, end: date, client: Client) -> ViewReview:
     metrics = compute_metrics(client)
-    table = ReviewTable(
+    month = history.month_key(end)
+    # Los meses anteriores que saldrán en las otras donas: los últimos con registro antes del periodo.
+    earlier = [(m, d) for m, d in history.last_months(KIND, STEPS, month, client=client.name) if m < month]
+    earlier = earlier[-(STEPS - 1):]
+
+    tables = [ReviewTable(
         key="mes",
         title="Reglas IPS del mes",
-        columns=[
-            Column("mes", "Mes", TEXT, editable=False, width=160),
-            Column("usadas", "Reglas usadas", INT, width=120),
-            Column("total", "Total del catálogo", INT, width=140),
-        ],
-        rows=[{"mes": _month_label(history.month_key(end)), "usadas": metrics["usadas"], "total": metrics["total"]}],
-        note="Solo se edita el mes del periodo; las otras dos donas salen del histórico tal como quedaron.",
-    )
-    return ViewReview("estado_consola_reglas_ips", "Estado consola – Reglas IPS", [table])
+        columns=_columns(),
+        rows=[{"mes": _month_label(month), "usadas": metrics["usadas"], "total": metrics["total"]}],
+        note="Foto actual de Trend Micro.",
+    )]
+    if earlier:
+        tables.append(ReviewTable(
+            key="anteriores",
+            title="Meses anteriores (histórico)",
+            columns=_columns(),
+            rows=[
+                {"_month": m, "mes": _month_label(m), "usadas": d.get("usadas", 0), "total": d.get("total", 0)}
+                for m, d in earlier
+            ],
+            note="Valores guardados en el histórico. Si cambias alguno, ese mes se corrige en el histórico.",
+        ))
+    return ViewReview("estado_consola_reglas_ips", "Estado consola – Reglas IPS", tables)
+
+
+def _correct_earlier(review: ViewReview) -> None:
+    """Guarda en el histórico las correcciones de los meses anteriores."""
+    if not any(t.key == "anteriores" for t in review.tables):
+        return
+    table = review.table("anteriores")
+    for row in table.rows:
+        original = table.original_row(row)
+        changes = [
+            f"{table.title} · {row['mes']} · {col.label}: {original.get(col.key)} → {row.get(col.key)}"
+            for col in table.columns if col.editable and table.is_changed(row, col.key)
+        ]
+        if changes:
+            used, total = row["usadas"], row["total"]
+            data = {"total": total, "usadas": used, "porcentaje": _percentage(used, total)}
+            history.correct(KIND, row["_month"], data, changes, client=review.client)
 
 
 def render(review: ViewReview, start: date, end: date) -> str:
     month = history.month_key(end)
-    history.record(KIND, start, end, history_data(review, _payload), client=review.client)
+    history.record(KIND, start, end, history_data(review, _payload, tables=["mes"]), client=review.client)
+    _correct_earlier(review)
 
     months = history.last_months(KIND, STEPS, month, client=review.client)
     steps: list[tuple[str, dict] | None] = [None] * (STEPS - len(months)) + months

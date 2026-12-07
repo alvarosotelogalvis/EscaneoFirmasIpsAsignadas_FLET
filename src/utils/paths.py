@@ -68,6 +68,13 @@ def vuln_output_dir() -> Path:
     return path
 
 
+def trend_output_dir() -> Path:
+    """Exportaciones del módulo Datos de Trend Micro."""
+    path = output_dir() / "datos_trend"
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
 # ---------------------------------------------------------------- Informe mensual
 
 def monthly_templates_dir() -> Path:
@@ -89,10 +96,6 @@ def monthly_output_dir() -> Path:
 
 def monthly_settings_file() -> Path:
     return config_dir() / "monthly_report.json"
-
-
-def checklist_cache_file() -> Path:
-    return monthly_cache_dir() / "checklist.pkl"
 
 
 def kpi_history_file() -> Path:

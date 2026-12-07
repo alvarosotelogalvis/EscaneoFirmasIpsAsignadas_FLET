@@ -10,25 +10,33 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 ## Dónde vamos (2026-10-03) — leer primero al retomar
 
 **Estado de git**
-- `master` (`f97e2c2`) tiene las 7 vistas del portal, la revisión de datos en todas y el histórico
-  compartido en SharePoint. Todo está probado por el usuario.
-- La rama de trabajo es **`informe-vistas-9-11`**, creada desde `master`, con las vistas 9, 10 y 11
-  y los cambios transversales del 2026-10-03, todo commiteado:
-  - datos de Trend Micro siempre del día en toda la app (`data_freshness.py`, `fresh_data_dialog.py`);
-  - cliente objetivo elegido por el usuario en todos los módulos; histórico de KPIs por cliente (v3);
-  - histórico de Vuln. Management (asignaciones + copia del CSV por 1 año) y "Ver histórico";
-  - todo lo compartido se lee y escribe directo en SharePoint vía Graph (`sharepoint.py`,
-    `shared_store.py`), sin OneDrive.
+- `master` (`f97e2c2`): 7 vistas del portal, revisión de datos, histórico compartido.
+- `informe-vistas-9-11` (sin merge): vistas 9, 10 y 11, datos de Trend Micro solo del día, cliente
+  elegido en el informe, histórico por cliente, histórico de Vuln. Management, todo lo compartido
+  directo en SharePoint vía Graph y aviso de permisos de la API key (`1d58781`, `04e5d88`).
+- `datos-trend-explorador` (sale de la anterior, **sin commit**): caché del día por cliente
+  (`trend_cache.py`: equipos, reglas, grupos) usado por Vuln. Management e informe mensual, y el
+  módulo nuevo **Datos de Trend Micro** (`trend_explorer.py`, `trend_explorer_view.py`): tablas con
+  filtros, búsqueda en todos los campos, detalle con relaciones y exportación a Excel eligiendo
+  campos. Probado con scripts y datos reales; falta verlo en la app.
+  También (2026-12-07, sin commit): **checklist local elegido por cliente** en vez de leerlo de
+  SharePoint (`checklist_loader.load_checklist(path)`, diálogo al elegir cliente en
+  `monthly_report_view.py`). Probado el cargador con un Excel sintético; falta verlo en la app con
+  el checklist real.
 
 **Siguientes pasos, en orden**
-1. Que el usuario pruebe en la app los cambios transversales (cliente en el informe, Ver histórico,
-   una asignación pequeña en Vuln. Management, pregunta de datos de hoy).
-2. Merge fast-forward de `informe-vistas-9-11` a `master` y borrar la rama. Al distribuir: el
-   histórico pasa a formato v3 la primera vez que se guarde, y una versión anterior de la app ya no
-   podrá generar vistas; conviene actualizar a todos a la vez.
-3. Después: **vista 1 · Logros y temas de interés** y **vista 12 · Riesgos relevantes**. Son de
-   texto libre o mixto: primero leer las plantillas y acordar con el usuario cómo se escribe ese
-   contenido en la app.
+1. El usuario prueba en la app: el módulo Datos de Trend Micro, cargar un CSV dos veces en Vuln.
+   Management (la segunda vez debe preguntar en vez de descargar equipos) y lo de
+   `informe-vistas-9-11` (cliente en el informe, Ver histórico, una asignación de una fila).
+2. Commit en `datos-trend-explorador`.
+3. Tarjeta "Reglas IPS" de Vuln. Management quedaba gris al cargar el CSV: los `stat_tile`
+   (`expand=True`) estaban en un `Row(wrap=True)`, que Flutter no dibuja. Corregido (filas de 2,
+   sin commit); el usuario debe confirmarlo en la app.
+4. Merge fast-forward de ambas ramas a `master`. Al distribuir: el histórico pasa a formato v3 al
+   primer guardado y las versiones anteriores dejan de generar vistas; actualizar a todos a la vez.
+5. Vistas 1 (Logros) y 12 (Riesgos): texto libre, primero acordar con el usuario cómo se escribe.
+6. Menores: confirmar que la API devuelve `assignedRuleIDs` al asignar; pasar los reportes del
+   Gestor a la descarga paginada de equipos.
 
 **Forma de trabajo acordada con el usuario**
 - Una vista por fase, en una rama: implementar, probar con el checklist real, mostrar resultados y
@@ -75,9 +83,12 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
 - **Plantillas HTML reutilizadas tal cual** (opción B): copiadas a `assets/informe_mensual/plantillas/`;
   cada vista genera un HTML en `output/informe_mensual/` y lo abre en el navegador. Más adelante se
   pueden rehacer nativas en Flet las que se quieran ver dentro de la app.
-- **Checklist e históricos directo en SharePoint vía Graph** (decisión del usuario, 2026-10-03: la
-  información debe estar centralizada). Misma ruta del portal original, sin copia local
-  sincronizada ni archivo elegido a mano. La app ya tenía `Sites.ReadWrite.All` en Azure.
+- **Históricos directo en SharePoint vía Graph** (decisión del usuario, 2026-10-03: la
+  información compartida debe estar centralizada). La app ya tenía `Sites.ReadWrite.All` en Azure.
+- **Checklist local, elegido por cliente** (decisión del usuario, 2026-12-07; reemplaza la lectura
+  desde SharePoint): varios ingenieros usan la app con clientes y procesos distintos, cada uno con
+  su checklist, y nadie debe tener que subirlo cada mes. Al elegir el cliente se ofrece el último
+  archivo usado para él o elegir otro; sin checklist del cliente elegido no se genera ninguna vista.
 - **Periodo por defecto**: mes actual completo (día 1 al último día), editable.
 - **dbComputer = una foto del inventario por fecha de carga** (normalmente una al mes, día 28): las
   vistas sobre esa hoja usan solo la foto más reciente del periodo (`Table.latest_snapshot`) para no
@@ -227,5 +238,4 @@ posiciones fijas para las 3.
 
 ## Pendientes
 
-Ver "Dónde vamos" al inicio: vistas 10, 11, 1 y 12, y la lectura del checklist desde SharePoint vía
-Graph.
+Ver "Dónde vamos" al inicio.

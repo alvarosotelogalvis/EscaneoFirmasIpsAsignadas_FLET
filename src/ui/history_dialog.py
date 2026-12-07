@@ -6,6 +6,7 @@ from datetime import datetime
 import flet as ft
 
 from src import theme
+from src.services.vuln_history import RETENTION_DAYS
 
 MAX_RUNS_SHOWN = 100
 
@@ -62,9 +63,15 @@ def _empty(text: str) -> ft.Control:
     return ft.Text(text, size=12, italic=True, color=theme.MUTED_LIGHT, selectable=True)
 
 
-def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, csv_url_of, open_url) -> None:
-    """`history`: vuln_history.client_history(). `csv_url_of(run)` da el enlace de SharePoint del CSV
-    si aún existe y `open_url(url)` lo abre en el navegador."""
+def _link(label: str, url: str | None, tooltip: str, open_url) -> ft.Control:
+    if not url:
+        return ft.Text("—", size=12)
+    return ft.TextButton(label, icon=ft.Icons.OPEN_IN_NEW, tooltip=tooltip, on_click=lambda e, u=url: open_url(u))
+
+
+def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, open_url) -> None:
+    """`history`: vuln_history.client_history(). `open_url(url)` abre en el navegador los archivos
+    guardados en SharePoint (CSV usado y Excel de resultado)."""
     months = history.get("months", {})
     month_rows = [
         [
@@ -83,30 +90,26 @@ def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, csv
     runs = list(reversed(history.get("runs", [])))[:MAX_RUNS_SHOWN]
     run_rows = []
     for run in runs:
-        url = csv_url_of(run)
-        if url:
-            csv_control = ft.TextButton(
-                "Abrir CSV", icon=ft.Icons.OPEN_IN_NEW, tooltip="Abre la copia guardada en SharePoint.",
-                on_click=lambda e, u=url: open_url(u),
-            )
-        elif run.get("csv_eliminado"):
-            csv_control = "Eliminado (más de 1 año)"
-        else:
-            csv_control = "No disponible"
+        is_assignment = run.get("tipo", "Asignación") == "Asignación"
         run_rows.append([
             _fmt_datetime(run.get("fecha")),
+            run.get("tipo", "Asignación"),
             run.get("usuario", "—"),
             run.get("csv_original", "—"),
             _fmt_int(run.get("filas")),
             _fmt_int(run.get("asignadas")),
-            _fmt_int(run.get("ya_asignadas")),
-            _fmt_int(run.get("errores")),
+            _fmt_int(run.get("ya_asignadas")) if is_assignment else "—",
+            _fmt_int(run.get("no_asignadas")) if not is_assignment else "—",
+            _fmt_int(run.get("errores")) if is_assignment else "—",
+            _fmt_int(run.get("no_procesadas")) if is_assignment else "—",
+            _fmt_int(run.get("no_encontradas")) if "no_encontradas" in run else "—",
             run.get("estado", "—"),
-            csv_control,
+            _link("CSV", run.get("csv_url"), "Abre en SharePoint la copia del CSV usado.", open_url),
+            _link("Resultado", run.get("excel_url"), "Abre en SharePoint el Excel con el estado de cada fila.", open_url),
         ])
 
     controls = _section(
-        "Totales por mes",
+        "Totales de asignación por mes",
         _table(
             [("Mes", 70), ("Ejecuciones", 85), ("Reglas asignadas", 115), ("Equipos", 70), ("Reglas distintas", 110),
              ("Vulnerabilidades", 115), ("Fallos", 60), ("Por filial", 220)],
@@ -114,17 +117,21 @@ def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, csv
         ) if month_rows else _empty("Aún no hay asignaciones registradas para este cliente."),
     )
     controls += _section(
-        f"Ejecuciones de \"Asignar\" (las {MAX_RUNS_SHOWN} más recientes)" if len(history.get("runs", [])) > MAX_RUNS_SHOWN
-        else "Ejecuciones de \"Asignar\"",
+        f"Asignaciones y verificaciones (las {MAX_RUNS_SHOWN} más recientes)" if len(history.get("runs", [])) > MAX_RUNS_SHOWN
+        else "Asignaciones y verificaciones",
         _table(
-            [("Fecha", 115), ("Usuario", 190), ("Archivo", 190), ("Filas", 55), ("Asignadas", 75), ("Ya asignadas", 90),
-             ("Errores", 60), ("Estado", 80), ("CSV", 170)],
+            [("Fecha", 115), ("Tipo", 90), ("Usuario", 190), ("Archivo", 190), ("Filas", 55), ("Asignadas", 75),
+             ("Ya asignadas", 90), ("No asignadas", 90), ("Errores", 60), ("No procesadas", 95),
+             ("No encontradas", 100), ("Estado", 90), ("CSV", 90), ("Resultado", 120)],
             run_rows,
         ) if run_rows else _empty("Sin ejecuciones."),
     )
     controls.append(_empty(
-        "Reglas asignadas cuenta cada par regla × equipo que Trend Micro aceptó; lo que ya estaba asignado no suma. "
-        "Los CSV se conservan un año; después se borran y la ejecución queda registrada."
+        "En una asignación, Asignadas cuenta cada par regla × equipo que Trend Micro aceptó (lo que ya estaba "
+        "asignado no suma); en una verificación, las filas cuya regla el equipo ya tiene. El Excel de resultado "
+        f"trae el estado de cada fila. Las ejecuciones se conservan {RETENTION_DAYS} días; después se borran con "
+        "sus archivos y quedan solo los totales del mes. \"Interrumpida\": la app se cerró durante la asignación; "
+        "verifica su CSV para saber qué quedó asignado."
     ))
     _show(page, f"Histórico de Vuln. Management · {client_name}", controls)
 

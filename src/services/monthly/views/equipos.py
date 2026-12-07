@@ -2,16 +2,16 @@
 
 Portada de ModuloConstruirVistaEquipos / ModuloObtenerEstadoConsolaEquipos /
 historico.calcular_metricas_equipos del portal original. Por filial cuenta los equipos de
-dbComputer en "Buen estado" y "En proceso de gestión", calcula el % en buen estado y lo compara
-contra el mes anterior del histórico; rellena 2EstadoConsolaEquipos.html.
+dbComputer en "Buen estado" y "En proceso de gestión", calcula el % en buen estado y lo
+guarda en el histórico; rellena 2EstadoConsolaEquipos.html.
 
 Diferencias con el original:
 - Se usa solo la foto más reciente de dbComputer dentro del periodo (`Table.latest_snapshot`):
   con un mes normal da lo mismo, pero no duplica equipos si el periodo abarca varias fotos.
-- El delta compara contra el último mes con registro de "equipos" anterior al del periodo (el
-  original podía tomar un registro de otro tipo y quedarse sin delta).
+- Las tarjetas muestran solo el %, siempre en verde: sin flecha ni diferencia contra el mes
+  anterior (decisión del usuario; el original pintaba en naranja las bajas).
 
-Revisable (ver review.py): buen estado y en proceso por filial; el % y el delta se recalculan.
+Revisable (ver review.py): buen estado y en proceso por filial; el % se recalcula.
 """
 
 from datetime import date
@@ -67,17 +67,9 @@ def compute_metrics(checklist: ChecklistData, start: date, end: date) -> tuple[d
     return metrics, snapshot_day
 
 
-def _delta(current: float, previous: float | None) -> tuple[str, str]:
-    """(texto del badge, estilo): ▲ verde si mejora, ▼ naranja si empeora, gris sin flecha si
-    queda igual o no hay mes anterior."""
-    if previous is None:
-        return f"{current}%", "color:#6b7280;"
-    diff = round(current - previous, 1)
-    if diff > 0:
-        return f"▲ {current}% (+{diff}%)", "color:#16a34a;"
-    if diff < 0:
-        return f"▼ {current}% ({diff}%)", "color:#f59e0b;"
-    return f"{current}% (0%)", "color:#6b7280;"
+# Badge de porcentaje: solo el valor, siempre en verde, sin flecha ni diferencia contra el mes
+# anterior (decisión del usuario).
+BADGE_STYLE = "color:#16a34a;"
 
 
 def _metrics_from_rows(rows: list[dict]) -> dict:
@@ -105,26 +97,20 @@ def prepare(checklist: ChecklistData, start: date, end: date, client: Client) ->
             Column("en_proceso", "En proceso de gestión", INT, width=160),
         ],
         rows=[{"filial": key, **{k: metrics[key][k] for k in ("buen_estado", "en_proceso")}} for key, _ in FILIALES],
-        note=f"Foto de dbComputer del {snapshot_day.isoformat()}. El % en buen estado y el delta contra "
-             "el mes anterior se recalculan.",
+        note=f"Foto de dbComputer del {snapshot_day.isoformat()}. El % en buen estado se recalcula.",
     )
     return ViewReview("estado_consola_equipos", "Estado consola – Equipos", [table])
 
 
 def render(review: ViewReview, start: date, end: date) -> str:
     metrics = _metrics_from_rows(review.current()["filiales"])
-    prev = history.previous(history.month_key(end), "equipos", client=review.client)
-    prev_data = prev[1] if prev else {}
-
     doc = read_template(TEMPLATE)
     for key, card in FILIALES:
         m = metrics[key]
-        previous_pct = prev_data.get(key, {}).get("porcentaje")
-        text, style = _delta(m["porcentaje"], previous_pct)
         doc = set_text(doc, f"CuentaCard{card}1", m["buen_estado"])
         doc = set_text(doc, f"CuentaCard{card}2", m["en_proceso"])
-        doc = set_text(doc, f"PorcentajeCard{card}", text)
-        doc = set_attr(doc, f"PorcentajeCard{card}", "style", style)
+        doc = set_text(doc, f"PorcentajeCard{card}", f"{m['porcentaje']}%")
+        doc = set_attr(doc, f"PorcentajeCard{card}", "style", BADGE_STYLE)
         doc = set_attr(doc, f"ProgresoCard{card}", "style", f"width:{m['porcentaje']}%")
         doc = set_text(doc, COMMENT_IDS[key], m["en_proceso"])
 

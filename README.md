@@ -92,12 +92,13 @@ mensual SWP (`ProyNuevoInformeMensualSWP`). Cada vista se genera por separado a 
 plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador; el HTML queda en
 `output/informe_mensual/`.
 
-1. **Datos de origen**: el checklist se lee **siempre directo de SharePoint** (vía Microsoft Graph,
-   sin depender de OneDrive), en la misma ubicación que usaba el portal original: sitio Linea
-   TrendMicro › Documentos › `Key_pass\AlvaroSotelo\PYTHON_AutInformeMensualWSPBancolombia\Checklist CWS Global.xlsx`.
-   Se carga solo al entrar al módulo. La primera vez se descarga (~28 MB) y se lee en alrededor de
-   medio minuto; mientras el archivo no cambie en SharePoint, las siguientes cargas salen del caché
-   (`cache/informe_mensual/checklist.pkl`) en un segundo. **Cargar datos** vuelve a consultarlo.
+1. **Datos de origen**: el checklist es un **Excel en tu equipo** que eliges para cada cliente
+   (cada ingeniero usa el suyo; no hay que subirlo a SharePoint). Al elegir el cliente, la app
+   ofrece el último checklist usado para ese cliente (con su fecha de modificación) o **Elegir
+   otro…**; también está el botón **Seleccionar checklist…**, y **Recargar** vuelve a leer el mismo
+   archivo si lo modificaste. La primera lectura tarda alrededor de medio minuto; mientras el
+   archivo no cambie, las siguientes salen del caché (`cache/informe_mensual/checklist_*.pkl`) en
+   un segundo. Ninguna vista se genera sin el checklist del cliente elegido.
 2. **Histórico de KPIs compartido**: está en la misma carpeta de SharePoint
    (`...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`) y se lee y
    escribe directo allí, así que todos los compañeros que generan el informe usan los mismos datos
@@ -160,14 +161,19 @@ quedó sin procesar, un `Pendientes_<cliente>_<fecha>.csv` en el mismo formato p
 cargarlo. Si una asignación se corta, basta con procesar de nuevo el mismo archivo: lo ya
 asignado sale como "Ya asignada" y no se reenvía.
 
-**Histórico de asignaciones** (compartido en SharePoint, por cliente): cada vez que se confirma
-"Asignar", se guarda una copia del CSV con la fecha, la hora y el usuario en
+**Histórico de asignaciones y verificaciones** (compartido en SharePoint, por cliente): cada vez
+que se confirma "Asignar", se guarda una copia del CSV con la fecha, la hora y el usuario en
 `...\data\historico\vuln_management\csv\<cliente>\<AAAA-MM>\`, y la ejecución queda en
-`historial_vuln_management.json` con sus resultados. Por mes se acumulan las reglas asignadas, los
+`historial_vuln_management.json`. Al terminar se guardan sus resultados y se sube el Excel con el
+estado de cada fila (Asignada, Ya asignada, Error, No procesada, no encontrada) a
+`...\vuln_management\resultados\<cliente>\<AAAA-MM>\`. "Verificar" también queda registrado
+(usuario, fecha, conteos y su Excel fila por fila). Por mes se acumulan las reglas asignadas, los
 equipos impactados, las reglas distintas, las vulnerabilidades cubiertas, el desglose por filial y
-los fallos. Todo se guarda directo en SharePoint; si no se puede (p. ej. sin conexión), la
-asignación no empieza. Los CSV se borran al cumplir un año; la ejecución y los totales del mes se conservan.
-**Ver histórico** muestra todo esto para el cliente elegido.
+los fallos. Todo se guarda directo en SharePoint; si no se puede registrar el inicio (p. ej. sin
+conexión), la asignación no empieza. Las ejecuciones se conservan 180 días: después se borran con
+su CSV y su Excel, y quedan solo los totales del mes. Una asignación que sigue "En curso" tras
+24 h (la app se cerró a mitad) pasa a "Interrumpida". **Ver histórico** muestra todo esto para el
+cliente elegido, con enlaces al CSV y al Excel en SharePoint.
 
 ## Autenticación
 
@@ -181,6 +187,25 @@ Antes de llegar a la pantalla principal, la app pide iniciar sesión:
    código.
 3. El login no se recuerda entre aperturas: cada vez que se inicia la app hay que volver a
    autenticarse. El código no se guarda en disco, solo en memoria mientras la app está abierta.
+
+### Datos de Trend Micro
+
+Módulo del menú lateral (lo ven todos los usuarios, solo lectura) para consultar lo que la app trae
+de la API de un cliente: **equipos**, **reglas IPS** y **grupos / filiales**.
+
+1. Elige el cliente y pulsa **Consultar datos**. Si ya hay datos de hoy, pregunta si usarlos o
+   consultar de nuevo (los de días anteriores nunca se usan).
+2. Cambia entre las pestañas Equipos / Reglas IPS / Grupos. Cada una tiene filtros (p. ej. filial,
+   estado del agente o modo IPS en equipos; severidad, tipo, con CVE o asignada en reglas) y una
+   **búsqueda en todos los campos** (hostname, IP, CVE, identifier, nombre…). La tabla se pagina de
+   100 en 100.
+3. Haz clic en una fila para ver **todos** sus campos y sus relaciones (el grupo y las reglas de un
+   equipo, los equipos que tienen una regla, los equipos y subgrupos de un grupo).
+4. **Exportar a Excel** exporta lo filtrado: la app pregunta qué campos incluir (los de la API y
+   los calculados, marcados con ★). El archivo queda en `output/datos_trend/`.
+
+Los mismos datos del día los usan Vuln. Management y el informe mensual, así que consultarlos aquí
+evita descargarlos de nuevo en esos módulos (y viceversa).
 
 ### Roles: admin vs. usuario normal
 
@@ -286,7 +311,7 @@ Graph, por lo que se necesita una aplicación registrada en el tenant:
    **App registrations** → **New registration**, crea la app (nombre libre, ej.
    "Gestor Firmas IPS - OTP").
 2. En **API permissions**, agrega **Microsoft Graph** → **Application permissions** →
-   `Mail.Send` (código OTP) y `Sites.ReadWrite.All` (checklist e históricos compartidos en
+   `Mail.Send` (código OTP) y `Sites.ReadWrite.All` (históricos compartidos en
    SharePoint), y pide/otorga el **consentimiento de administrador** (Grant admin consent).
 3. En **Certificates & secrets**, crea un **client secret** y copia su valor (solo se muestra una
    vez) en `client_secret`.

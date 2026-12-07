@@ -1,10 +1,8 @@
 """Asignación y verificación de reglas IPS a partir del CSV del módulo Análisis Vuln. Management.
 
 Flujo (lo orquesta src/ui/vuln_management_view.py):
-1. `load_or_download_rules`: catálogo de reglas del cliente, desde cache/rules_<cliente>.json solo
-   si es de hoy (ver src/services/data_freshness.py) y el usuario eligió usarlo; si no, se descarga.
-   También se descarga si el CSV trae identifiers que el caché no conoce (suelen ser reglas
-   publicadas después de la última actualización).
+1. El catálogo de reglas y los equipos salen del caché del día (src/services/trend_cache.py); si el
+   CSV trae identifiers que el catálogo no conoce (`missing_identifiers`), se vuelve a descargar.
 2. `resolve`: cruza cada fila con el catálogo (identifier -> ID interno) y con los equipos
    descargados en ese momento (hostname, sin distinguir mayúsculas), y marca qué ya está asignado.
    Es todo lo que necesita la verificación; no cambia nada en la consola.
@@ -14,10 +12,7 @@ No se guarda progreso: si una asignación se corta, se vuelve a procesar el mism
 alcanzó a asignarse sale como "Ya asignada" (la API solo agrega reglas, repetir no duplica nada).
 """
 
-import json
 from dataclasses import dataclass, field
-
-from src.services.data_freshness import file_time, today_file_time
 
 from src.services.trendmicro_api import (
     ASSIGN_BATCH_SIZE,
@@ -28,7 +23,6 @@ from src.services.trendmicro_api import (
     TrendMicroHttpError,
 )
 from src.services.vuln_csv_loader import VulnRow
-from src.utils.paths import rules_cache_file
 
 # Estados de cada fila del CSV.
 PENDING = "Pendiente"  # interno: falta asignar (en la verificación se reporta como NOT_ASSIGNED)
@@ -91,43 +85,10 @@ def _identifier_index(rules: dict) -> dict[str, dict]:
     return {str(rule.get("identifier", "")).strip(): rule for rule in rules.values() if rule.get("identifier")}
 
 
-def download_rules(api: TrendMicroClient, client_name: str, on_progress=None, should_cancel=None) -> dict:
-    """Descarga el catálogo de reglas IPS, lo guarda en cache/rules_<cliente>.json (el mismo caché
-    del paso 1 del Gestor de Firmas) y lo devuelve como {rule_id (str): rule}."""
-    rules = api.fetch_intrusion_prevention_rules(on_progress, should_cancel)
-    rules_cache_file(client_name).write_text(json.dumps(rules, indent=2, ensure_ascii=False), encoding="utf-8")
-    return {str(k): v for k, v in rules.items()}
-
-
-def load_or_download_rules(
-    api: TrendMicroClient, client_name: str, identifiers: set[str], on_status, on_progress=None, should_cancel=None,
-    force: bool = False,
-) -> dict:
-    """Devuelve el catálogo {rule_id: rule}. `on_status(msg)` informa por qué se está descargando.
-    Solo usa el caché si es de hoy y no se pidió `force` (datos frescos)."""
-    path = rules_cache_file(client_name)
-    if force:
-        on_status(f"Descargando las reglas IPS de {client_name}, espera por favor...")
-        return download_rules(api, client_name, on_progress, should_cancel)
-    if not path.exists():
-        on_status(f"No hay reglas IPS en caché para {client_name}. Descargándolas, espera por favor...")
-        return download_rules(api, client_name, on_progress, should_cancel)
-    if not today_file_time(path):
-        on_status(
-            f"Las reglas IPS en caché de {client_name} son del {file_time(path):%d/%m/%Y}, no de hoy. "
-            "Descargándolas, espera por favor..."
-        )
-        return download_rules(api, client_name, on_progress, should_cancel)
-
-    rules = json.loads(path.read_text(encoding="utf-8"))
-    missing = identifiers - set(_identifier_index(rules))
-    if missing:
-        on_status(
-            f"{len(missing)} regla(s) del archivo no están en el caché de {client_name} (pueden ser reglas "
-            "nuevas). Actualizando reglas IPS, espera por favor..."
-        )
-        return download_rules(api, client_name, on_progress, should_cancel)
-    return rules
+def missing_identifiers(rules: dict, identifiers: set[str]) -> set[str]:
+    """Identifiers del CSV que el catálogo no conoce (suelen ser reglas publicadas después de
+    descargarlo: hay que volver a descargarlo)."""
+    return identifiers - set(_identifier_index(rules))
 
 
 # ---------------------------------------------------------------- cruce

@@ -1,11 +1,13 @@
-"""Carga del checklist "Checklist CWS Global.xlsx", la fuente de datos principal del informe mensual.
+"""Carga del checklist (p. ej. "Checklist CWS Global.xlsx"), la fuente de datos principal del informe
+mensual.
 
-Se lee siempre de SharePoint (`settings.CHECKLIST_PATH`, vía Microsoft Graph), nunca de una copia
-local: la información debe estar centralizada. Se abre con openpyxl en modo read_only (sin pandas):
-dbComputer y dbIntrusion pasan de ~70k-85k filas y tardan ~20-30s en leerse, así que el resultado se
-guarda en cache/informe_mensual/checklist.pkl junto con la versión del archivo en SharePoint (eTag).
-Mientras el Excel no cambie en SharePoint, las siguientes cargas salen del pickle en un par de
-segundos, sin descargarlo (pesa ~28 MB).
+Es un Excel **local** que el usuario elige en el módulo, por cliente (decisión del usuario: varios
+ingenieros usan la app con clientes y procesos distintos, cada uno con su checklist, y no deben
+depender de un archivo compartido que alguien tenga que subir cada mes). Se abre con openpyxl en
+modo read_only (sin pandas): dbComputer y dbIntrusion pasan de ~70k-85k filas y tardan ~20-30s en
+leerse, así que el resultado se guarda en cache/informe_mensual/checklist_<hash de la ruta>.pkl con
+la fecha de modificación y el tamaño del archivo. Mientras el Excel no cambie, las siguientes cargas
+salen del pickle en un par de segundos.
 
 - Hojas de datos (DATA_SHEETS): primera fila = encabezados, y una columna de fecha que se usa para
   filtrar por el periodo del informe (`Table.filter_dates`).
@@ -16,6 +18,7 @@ Una hoja que falte no invalida la carga: se reporta en `missing_sheets` y solo f
 que dependen de ella.
 """
 
+import hashlib
 import pickle
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -23,9 +26,7 @@ from pathlib import Path
 
 import openpyxl
 
-from src.services import sharepoint
-from src.services.monthly.settings import CHECKLIST_PATH
-from src.utils.paths import checklist_cache_file
+from src.utils.paths import monthly_cache_dir
 
 # Hoja -> columna de fecha usada para filtrar por periodo.
 DATA_SHEETS = {
@@ -39,6 +40,9 @@ RAW_SHEETS = (
 
 # Súbelo si cambia la estructura de ChecklistData, para invalidar pickles viejos.
 _CACHE_VERSION = 2
+
+# Pickles de checklist que se conservan (uno por archivo; cada uno pesa decenas de MB).
+MAX_CACHED_CHECKLISTS = 6
 
 _DATE_FORMATS = ("%d/%m/%Y", "%d/%m/%Y %H:%M:%S", "%d/%m/%Y %H:%M", "%Y-%m-%d", "%Y-%m-%d %H:%M:%S")
 
@@ -150,52 +154,61 @@ def _read_raw_sheet(ws) -> list:
     return [tuple(row) for row in ws.iter_rows(values_only=True)]
 
 
-def load_checklist(progress_cb=None, use_cache: bool = True) -> ChecklistData:
-    """Carga el checklist de SharePoint: desde el caché si el Excel no cambió allí, o descargándolo
-    y leyéndolo si cambió (y actualiza el caché). `progress_cb(mensaje)` recibe avisos de avance
-    legibles para la UI."""
+def _cache_file_for(path: Path) -> Path:
+    """Un pickle por archivo (ruta normalizada): cada cliente suele tener su propio checklist y
+    cambiar de cliente no debe invalidar el caché del otro."""
+    key = hashlib.sha1(str(path).casefold().encode("utf-8")).hexdigest()[:16]
+    return monthly_cache_dir() / f"checklist_{key}.pkl"
+
+
+def _prune_cache(keep: Path) -> None:
+    """Deja solo los MAX_CACHED_CHECKLISTS pickles más recientes (cada uno pesa decenas de MB) y
+    borra el checklist.pkl de cuando el archivo se leía de SharePoint."""
+    folder = keep.parent
+    (folder / "checklist.pkl").unlink(missing_ok=True)
+    (folder / "checklist_descarga.xlsx").unlink(missing_ok=True)
+    cached = sorted(folder.glob("checklist_*.pkl"), key=lambda f: f.stat().st_mtime, reverse=True)
+    for old in cached[MAX_CACHED_CHECKLISTS:]:
+        if old != keep:
+            old.unlink(missing_ok=True)
+
+
+def load_checklist(path: str | Path, progress_cb=None, use_cache: bool = True) -> ChecklistData:
+    """Carga el checklist desde el Excel local `path` que eligió el usuario: desde el caché si el
+    archivo no cambió (misma ruta, fecha de modificación y tamaño), o leyéndolo y actualizando el
+    caché. `progress_cb(mensaje)` recibe avisos de avance legibles para la UI."""
 
     def report(message: str):
         if progress_cb:
             progress_cb(message)
 
-    report("Consultando el checklist en SharePoint...")
+    path = Path(path).resolve()
     try:
-        meta = sharepoint.client().item(CHECKLIST_PATH)
-    except sharepoint.SharePointUnavailable as ex:
-        raise ChecklistError(str(ex)) from ex
-    if meta is None:
-        raise ChecklistError(f"No existe el checklist en {sharepoint.label(CHECKLIST_PATH)}.")
-    fingerprint = (_CACHE_VERSION, CHECKLIST_PATH, meta.get("eTag"), meta.get("size"))
-    cache_path = checklist_cache_file()
+        stat = path.stat()
+    except FileNotFoundError:
+        raise ChecklistError(f"No existe el archivo {path}.") from None
+    except OSError as ex:
+        raise ChecklistError(f"No se pudo acceder a {path}: {ex}") from ex
+    fingerprint = (_CACHE_VERSION, str(path).casefold(), stat.st_mtime_ns, stat.st_size)
+    cache_path = _cache_file_for(path)
     if use_cache and cache_path.exists():
         try:
             with cache_path.open("rb") as f:
                 cached = pickle.load(f)
             if cached.get("fingerprint") == fingerprint:
-                report("Checklist cargado desde caché (el Excel no ha cambiado en SharePoint).")
+                cache_path.touch()  # para que _prune_cache lo cuente como reciente
+                report(f"Checklist cargado desde caché ({path.name} no ha cambiado).")
                 return cached["data"]
         except Exception:  # noqa: BLE001 - caché corrupto o de otra versión: se regenera
             pass
 
-    size_mb = (meta.get("size") or 0) / 1_000_000
-    report(f"Descargando el checklist desde SharePoint ({size_mb:.0f} MB)...")
-    path = cache_path.with_name("checklist_descarga.xlsx")
-    try:
-        sharepoint.client().download_to(CHECKLIST_PATH, path)
-    except sharepoint.SharePointUnavailable as ex:
-        raise ChecklistError(str(ex)) from ex
-
-    report("Abriendo el Excel del checklist (puede tardar hasta un minuto)...")
+    report(f"Abriendo {path.name} ({stat.st_size / 1_000_000:.0f} MB, puede tardar hasta un minuto)...")
     try:
         wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
     except Exception as ex:  # noqa: BLE001
-        path.unlink(missing_ok=True)
-        raise ChecklistError(f"No se pudo abrir el Excel descargado de SharePoint: {ex}") from ex
+        raise ChecklistError(f"No se pudo abrir {path.name} como Excel: {ex}") from ex
 
-    data = ChecklistData(
-        source_path=sharepoint.label(CHECKLIST_PATH), loaded_at=datetime.now().isoformat(timespec="seconds")
-    )
+    data = ChecklistData(source_path=str(path), loaded_at=datetime.now().isoformat(timespec="seconds"))
     try:
         for sheet, date_column in DATA_SHEETS.items():
             if sheet not in wb.sheetnames:
@@ -211,8 +224,16 @@ def load_checklist(progress_cb=None, use_cache: bool = True) -> ChecklistData:
             data.raw_sheets[sheet] = _read_raw_sheet(wb[sheet])
     finally:
         wb.close()
-        path.unlink(missing_ok=True)  # la copia descargada solo sirve para leerla
 
-    with cache_path.open("wb") as f:
-        pickle.dump({"fingerprint": fingerprint, "data": data}, f, protocol=pickle.HIGHEST_PROTOCOL)
+    if not data.tables:
+        raise ChecklistError(
+            f"{path.name} no parece un checklist: no tiene ninguna de las hojas {', '.join(DATA_SHEETS)}."
+        )
+
+    try:
+        with cache_path.open("wb") as f:
+            pickle.dump({"fingerprint": fingerprint, "data": data}, f, protocol=pickle.HIGHEST_PROTOCOL)
+        _prune_cache(cache_path)
+    except OSError as ex:  # sin caché la carga sigue siendo válida, solo más lenta la próxima vez
+        report(f"No se pudo guardar el caché del checklist: {ex}")
     return data
