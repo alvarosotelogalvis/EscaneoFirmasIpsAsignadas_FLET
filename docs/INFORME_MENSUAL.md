@@ -7,36 +7,29 @@ El portal original es solo referencia: no se importa ni se modifica.
 Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la sección
 "Informe mensual" de [CLAUDE.md](../CLAUDE.md) y de [README.md](../README.md).
 
-## Dónde vamos (2026-10-03) — leer primero al retomar
+## Dónde vamos (2026-12-10) — leer primero al retomar
 
 **Estado de git**
-- `master` (`f97e2c2`): 7 vistas del portal, revisión de datos, histórico compartido.
-- `informe-vistas-9-11` (sin merge): vistas 9, 10 y 11, datos de Trend Micro solo del día, cliente
-  elegido en el informe, histórico por cliente, histórico de Vuln. Management, todo lo compartido
-  directo en SharePoint vía Graph y aviso de permisos de la API key (`1d58781`, `04e5d88`).
-- `datos-trend-explorador` (sale de la anterior, **sin commit**): caché del día por cliente
-  (`trend_cache.py`: equipos, reglas, grupos) usado por Vuln. Management e informe mensual, y el
-  módulo nuevo **Datos de Trend Micro** (`trend_explorer.py`, `trend_explorer_view.py`): tablas con
-  filtros, búsqueda en todos los campos, detalle con relaciones y exportación a Excel eligiendo
-  campos. Probado con scripts y datos reales; falta verlo en la app.
-  También (2026-12-07, sin commit): **checklist local elegido por cliente** en vez de leerlo de
-  SharePoint (`checklist_loader.load_checklist(path)`, diálogo al elegir cliente en
-  `monthly_report_view.py`). Probado el cargador con un Excel sintético; falta verlo en la app con
-  el checklist real.
+- `master`: incluye todo lo hecho hasta ahora. Se hizo merge fast-forward (2026-12-10) de
+  `informe-vistas-9-11` (vistas 9, 10 y 11, datos de Trend Micro solo del día, cliente elegido en
+  el informe, histórico por cliente, histórico de Vuln. Management, SharePoint vía Graph, aviso de
+  permisos de la API key: `cf40f4d`, `22edd9c`, `1d58781`, `04e5d88`) y de `datos-trend-explorador`
+  (caché diario por cliente `trend_cache.py`, módulo **Datos de Trend Micro**, checklist local
+  elegido por cliente, tarjeta "Reglas IPS" en filas de 2, build en `dist/app`: `698caf2`,
+  `7d3496e`).
+- `master` aún no se ha subido a `origin` (push pendiente).
 
 **Siguientes pasos, en orden**
-1. El usuario prueba en la app: el módulo Datos de Trend Micro, cargar un CSV dos veces en Vuln.
-   Management (la segunda vez debe preguntar en vez de descargar equipos) y lo de
-   `informe-vistas-9-11` (cliente en el informe, Ver histórico, una asignación de una fila).
-2. Commit en `datos-trend-explorador`.
-3. Tarjeta "Reglas IPS" de Vuln. Management quedaba gris al cargar el CSV: los `stat_tile`
-   (`expand=True`) estaban en un `Row(wrap=True)`, que Flutter no dibuja. Corregido (filas de 2,
-   sin commit); el usuario debe confirmarlo en la app.
-4. Merge fast-forward de ambas ramas a `master`. Al distribuir: el histórico pasa a formato v3 al
-   primer guardado y las versiones anteriores dejan de generar vistas; actualizar a todos a la vez.
-5. Vistas 1 (Logros) y 12 (Riesgos): texto libre, primero acordar con el usuario cómo se escribe.
-6. Menores: confirmar que la API devuelve `assignedRuleIDs` al asignar; pasar los reportes del
-   Gestor a la descarga paginada de equipos.
+1. El usuario prueba en la app lo que solo se probó con scripts: el módulo Datos de Trend Micro,
+   cargar un CSV dos veces en Vuln. Management (la segunda vez debe preguntar en vez de descargar
+   equipos), el cliente en el informe, Ver histórico, una asignación de una fila y que la tarjeta
+   "Reglas IPS" ya no salga gris.
+2. Push de `master` y redistribución. Al distribuir: el histórico pasa a formato v3 al primer
+   guardado y las versiones anteriores dejan de generar vistas; actualizar a todos a la vez.
+3. Vistas 1 (Logros) y 12 (Riesgos): texto libre, primero acordar con el usuario cómo se escribe.
+4. Menores: confirmar que la API devuelve `assignedRuleIDs` al asignar; decidir si los reportes del
+   Gestor pasan a la descarga paginada de equipos; confirmar los valores por defecto del histórico
+   de Vuln. Management (24 h para "Interrumpida", bloquear la asignación si no se puede registrar).
 
 **Forma de trabajo acordada con el usuario**
 - Una vista por fase, en una rama: implementar, probar con el checklist real, mostrar resultados y
@@ -63,10 +56,10 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 | 5 | 8 · Intentos de intrusión | ✅ Hecha | `324bc2a` |
 | 6 | 4 · Top 5 reglas IPS más asignadas | ✅ Hecha | `68f4458` |
 | 7 | 3 · Estado consola – Reglas IPS | ✅ Hecha | `b59e722` |
-| 8 | 9 · Top 5 reglas IPS con más eventos (sin código en el portal) | 🧪 Hecha, en prueba del usuario | sin commit (rama `informe-vistas-9-11`) |
-| 9 | 10 · Top equipos con más intentos (sin código en el portal) | ⏳ Siguiente | — |
-| 10 | 11 · CVEs con más intentos (sin código en el portal) | Pendiente | — |
-| 11 | 1 · Logros y temas de interés (texto libre) | Pendiente | — |
+| 8 | 9 · Top 5 reglas IPS con más eventos (sin código en el portal) | ✅ Hecha | `cf40f4d` |
+| 9 | 10 · Top equipos con más intentos (sin código en el portal) | ✅ Hecha | `22edd9c` |
+| 10 | 11 · CVEs con más intentos (sin código en el portal) | ✅ Hecha | `1d58781` |
+| 11 | 1 · Logros y temas de interés (texto libre) | ⏳ Siguiente | — |
 | 12 | 12 · Riesgos relevantes (texto libre o mixto) | Pendiente | — |
 | — | Revisión de datos en todas las vistas + histórico compartido en SharePoint | ✅ Hecha | `870a471`, `c8f5ae0`, `f97e2c2` |
 
