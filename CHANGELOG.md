@@ -4,7 +4,23 @@ Cambios de cada versión de Gestor de Firmas IPS, de la más reciente a la más 
 se define en `src/version.py` con el formato `MAYOR.MENOR.PARCHE`: mayor = obliga a todos a
 actualizar, menor = funciones nuevas, parche = correcciones.
 
-## 2.1.0 (pendiente de distribuir)
+## 3.0.0 (pendiente de distribuir)
+
+**Importante:** todos deben actualizar. Reemplaza la app y conserva tu carpeta `config`.
+
+### Nuevo
+- Las API keys, los usuarios y los roles están centralizados: los cambios de un administrador valen
+  para todo el equipo desde el siguiente inicio de sesión.
+- Cada usuario ve solo los clientes que tenga asignados. Los administradores ven todos.
+- Queda registro de quién cambió cada usuario o cliente.
+
+### Cambios
+- La app ya no guarda API keys en el equipo y borra las que dejó la versión anterior.
+- Para iniciar sesión hace falta conexión con la configuración central.
+- La carpeta de la app ya no incluye credenciales; en una instalación nueva las entrega el
+  administrador.
+
+## 2.1.0
 
 **Importante:** todo el equipo debe actualizar a la vez. El histórico de KPIs compartido cambia de
 formato la primera vez que esta versión lo guarda, y las versiones anteriores ya no podrán generar

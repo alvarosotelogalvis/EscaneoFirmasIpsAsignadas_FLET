@@ -1,4 +1,7 @@
-"""Pantalla de login: correo @interlan.com.co + código OTP de 6 dígitos enviado por correo."""
+"""Pantalla de login: correo @interlan.com.co + código OTP de 6 dígitos enviado por correo.
+
+La lista de usuarios se lee de la configuración central en cada intento, y las API keys solo después
+de verificar el código. Sin conexión con esa configuración no se puede entrar."""
 
 import asyncio
 
@@ -6,10 +9,15 @@ import flet as ft
 
 from src import theme
 from src.auth_config import AuthConfig
+from src.config import ClientStore
+from src.services.central_config import AccessList
 from src.services.graph_mailer import GraphMailer, GraphMailerError
 from src.services.otp_service import OtpManager
 from src.ui.components import section_card
 from src.utils.paths import assets_dir, is_dev_environment
+
+# Dominio que se muestra antes de poder leer el de la configuración central.
+DEFAULT_DOMAIN = "interlan.com.co"
 
 
 class LoginView:
@@ -17,14 +25,16 @@ class LoginView:
         self.page = page
         self.auth_config = auth_config
         self.otp_manager = OtpManager()
-        self.mailer = GraphMailer(auth_config)
+        self.access: AccessList | None = None
+        self.mailer: GraphMailer | None = None
+        self._verified = False  # código correcto; si falla la carga de clientes no hay que pedir otro
         self._active = True
         self._email = ""
         self._countdown_task = None
 
         self.email_field = ft.TextField(
             label="Correo corporativo", hint_text="usuario", width=320, autofocus=True,
-            suffix=f"@{self.auth_config.allowed_domain}",
+            suffix=f"@{DEFAULT_DOMAIN}",
             value="alvarosg" if is_dev_environment() else None,
             on_submit=self._on_send_code,
         )
@@ -107,6 +117,7 @@ class LoginView:
     def _on_change_email(self, e):
         if self._countdown_task:
             self._countdown_task.cancel()
+        self._verified = False
         self.code_field.value = ""
         self.error_text.value = ""
         self.step_1.visible = True
@@ -124,15 +135,25 @@ class LoginView:
         if not raw:
             self._set_error("Ingresa tu correo corporativo.")
             return
-        email = raw if "@" in raw else f"{raw}@{self.auth_config.allowed_domain.lower()}"
-        allowed, message = self.auth_config.check_login(email)
+        email = raw if "@" in raw else f"{raw}@{DEFAULT_DOMAIN}"
+
+        self._set_busy(True)
+        try:
+            self.access = await asyncio.to_thread(AccessList.load)
+        except Exception as ex:  # noqa: BLE001
+            self._set_busy(False)
+            self._set_error(f"No se pudo consultar la lista de usuarios. {ex}")
+            return
+        allowed, message = self.access.check_login(email)
         if not allowed:
+            self._set_busy(False)
             self._set_error(message)
             return
 
         self._email = email
-        self._set_busy(True)
+        self._verified = False
         try:
+            self.mailer = GraphMailer(self.auth_config, self.access.sender_email)
             code = self.otp_manager.generate(email)
             await asyncio.to_thread(self.mailer.send_otp_email, email, code)
         except GraphMailerError as ex:
@@ -159,15 +180,24 @@ class LoginView:
 
     async def _verify_code_async(self):
         self.error_text.value = ""
-        ok, message = self.otp_manager.verify(self._email, self.code_field.value or "")
-        if not ok:
-            self._set_error(message)
-            return
+        if not self._verified:
+            ok, message = self.otp_manager.verify(self._email, self.code_field.value or "")
+            if not ok:
+                self._set_error(message)
+                return
+            self._verified = True
+            if self._countdown_task:
+                self._countdown_task.cancel()
 
-        if self._countdown_task:
-            self._countdown_task.cancel()
+        self._set_busy(True)
+        try:
+            store = await asyncio.to_thread(ClientStore.load, self.access, self._email)
+        except Exception as ex:  # noqa: BLE001
+            self._set_busy(False)
+            self._set_error(f"El código es correcto, pero no se pudieron cargar los clientes. Pulsa Verificar otra vez. {ex}")
+            return
         self._active = False
-        self._on_success(self._email)
+        self._on_success(self._email, self.access, store)
 
     def _on_resend_code(self, e):
         self.page.run_task(self._resend_code_async)

@@ -19,8 +19,8 @@ class GraphMailerError(Exception):
 
 
 class GraphMailer:
-    def __init__(self, auth_config: AuthConfig):
-        self.auth_config = auth_config
+    def __init__(self, auth_config: AuthConfig, sender_email: str):
+        self.sender_email = sender_email
         self._app = msal.ConfidentialClientApplication(
             auth_config.client_id,
             authority=f"https://login.microsoftonline.com/{auth_config.tenant_id}",
@@ -37,7 +37,7 @@ class GraphMailer:
 
     def send_otp_email(self, to_email: str, code: str, minutes_valid: int = 3) -> None:
         token = self._get_token()
-        url = GRAPH_SEND_MAIL_URL.format(sender=self.auth_config.sender_email)
+        url = GRAPH_SEND_MAIL_URL.format(sender=self.sender_email)
         payload = {
             "message": {
                 "subject": "Código de acceso - Gestor de Firmas IPS",

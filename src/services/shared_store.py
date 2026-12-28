@@ -21,37 +21,38 @@ SharedFileUnavailable = SharePointUnavailable
 _UPDATE_RETRIES = 6
 
 
-def _parse(content: bytes, path: str, what: str):
+def _parse(content: bytes, path: str, what: str, owner: str | None = None):
     try:
         return json.loads(content.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as ex:
         raise SharedFileUnavailable(
-            f"{what.capitalize()} ({sharepoint.label(path)}) está dañado y no se puede leer: {ex}. No se "
+            f"{what.capitalize()} ({sharepoint.label(path, owner)}) está dañado y no se puede leer: {ex}. No se "
             "modificó, para no perder los datos del equipo."
         ) from ex
 
 
-def read_json(path: str, what: str):
+def read_json(path: str, what: str, owner: str | None = None):
     """Contenido del JSON en `path`, o None si aún no existe. `what`: cómo se llama en los
-    mensajes ("el histórico de KPIs")."""
-    downloaded = sharepoint.client().download(path)
-    return None if downloaded is None else _parse(downloaded[0], path, what)
+    mensajes ("el histórico de KPIs"). `owner`: el archivo está en el OneDrive de esa persona, no en la
+    biblioteca del equipo."""
+    downloaded = sharepoint.client().download(path, owner)
+    return None if downloaded is None else _parse(downloaded[0], path, what, owner)
 
 
-def update_json(path: str, what: str, mutate: Callable[[object], object]):
+def update_json(path: str, what: str, mutate: Callable[[object], object], owner: str | None = None):
     """Lee `path` (None si no existe), aplica `mutate(datos) -> datos nuevos` y lo guarda sin pisar
     cambios ajenos. `mutate` puede llamarse más de una vez (si otro usuario escribió entretanto),
     siempre con los datos recién leídos; si devuelve None no se escribe nada. Devuelve lo guardado."""
     sp = sharepoint.client()
     for attempt in range(_UPDATE_RETRIES):
-        downloaded = sp.download(path)
-        data, etag = (None, None) if downloaded is None else (_parse(downloaded[0], path, what), downloaded[1])
+        downloaded = sp.download(path, owner)
+        data, etag = (None, None) if downloaded is None else (_parse(downloaded[0], path, what, owner), downloaded[1])
         new_data = mutate(data)
         if new_data is None:
             return data
         content = json.dumps(new_data, indent=2, ensure_ascii=False).encode("utf-8")
         try:
-            sp.upload(path, content, if_match=etag, create_only=etag is None)
+            sp.upload(path, content, if_match=etag, create_only=etag is None, owner=owner)
             return new_data
         except ConcurrencyConflict:
             time.sleep(0.5 * (attempt + 1))

@@ -25,7 +25,7 @@ FOLDER_URL = (
 )
 VERSION_FOLDER_PREFIX = "AppV"
 INFO_FILE = "version.json"
-REQUIRED_ITEMS = {"gestorfirmasips.exe", "_internal", "assets", "config"}
+REQUIRED_ITEMS = {"gestorfirmasips.exe", "_internal", "assets"}
 
 _FOLDER_RE = re.compile(rf"{VERSION_FOLDER_PREFIX}(\d+)\.(\d+)\.(\d+)", re.IGNORECASE)
 

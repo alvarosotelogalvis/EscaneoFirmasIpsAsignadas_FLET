@@ -85,7 +85,7 @@ enabled with just a client selected and, before running, download the rules and 
 **Target client rule (whole app, user's decision):** every module and every function works on a
 target client that **the user selects** in that module (Gestor de Firmas, Informe mensual and Vuln.
 Management each have their own client dropdown); nothing is hardcoded to a client, since each
-user's `config/clients.json` can differ.
+user only sees the clients assigned to them (see "Central config").
 
 **Informe mensual (`src/ui/monthly_report_view.py`, `src/services/monthly/`)**: second module of
 the side menu (`AppController._select_module` swaps the central panel; the Activity panel is
@@ -115,7 +115,7 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   `HISTORY_PATH`, `LEGACY_HISTORY_PATH`; `config/monthly_report.json` stores
   `review_before_generate` and `checklist_files`.
 - `history.py` — KPI history **per client** (format v3: `clients.<client_key>.months.<YYYY-MM>.<kind>`,
-  `client_key` = name casefolded, so "Bancolombia"/"BANCOLOMBIA" match across users' clients.json),
+  `client_key` = name casefolded, so "Bancolombia"/"BANCOLOMBIA" match),
   one entry per month per KPI kind, month = month of the period's end date. Comparisons
   (`previous`, `last_months`) only read the same client. v2 files (no clients) are migrated on read
   into `LEGACY_CLIENT` = Bancolombia, as is the portal's history (`import_legacy`); an older app
@@ -232,63 +232,40 @@ Clicking a row opens every field plus its relations. "Exportar a Excel" asks whi
 include (all API + calculated fields, visible columns preselected) and writes the filtered rows to
 `output/datos_trend/` (local only, like every generated report).
 
+**Central config (`src/services/central_config.py`, user's decision, 3.0.0):** API keys, users and
+roles live in the user's OneDrive folder `Apps/ManagerApps` (read/written via Graph with `owner=`),
+never on each machine: `Keys/TrendMicro.json` (`clientes`: nombre, region, api_key; shared with other
+apps) and `PermisosRoles/GestorFirmasIPS.json` (`usuarios`: correo, rol `admin`/`usuario`, clientes;
+plus `correo_remitente`, `dominio_permitido`). `AccessList` = who can log in, role and clients;
+`ClientStore` (`src/config.py`) = the session's clients, filtered by `AccessList.can_use`, in memory
+only. Admins always get every client (`"*"`); normal users get one, several or none. Never write API
+keys to disk, logs, `cambios` or error messages. An unknown format or unreadable file raises and is
+never overwritten. **Write check:** SharePoint sometimes accepts two near-simultaneous PUTs with the
+same `If-Match` (reproduced 2026-12-28), silently losing the first, so `_update` tags each change with
+an id in `cambios`, waits, re-reads and re-applies if it's gone. The shared histories
+(`shared_store.update_json` alone) don't have this check. The per-user client filter is enforced by the
+app only: whoever holds the local credential can read the central files outside it (delegated login
+would fix it, but the App Registration can't be changed for now).
+
 **Auth (`src/auth_config.py`, `src/services/otp_service.py`, `src/services/graph_mailer.py`,
-`src/ui/login_view.py`)**: login gates the whole app, independent of client selection. A user
-enters a corporate email; if it matches `AuthConfig.allowed_domain` *and* is in
-`authorized_users`, a 6-digit OTP is generated in memory (never persisted to disk), emailed via
-Microsoft Graph client-credentials flow (`Mail.Send` app permission), expires after 3 minutes,
-allows resend after a 30s cooldown, and allows up to 5 verification attempts. Login state is not
-remembered between app launches.
+`src/ui/login_view.py`)**: login gates the whole app. `config/auth_config.json` holds only the Graph
+credential (tenant, client id, secret; optional `central_owner`/`central_folder` overrides).
+`LoginView` re-reads the `AccessList` on every "Enviar código"; if the email is allowed, a 6-digit OTP
+(in memory only) is emailed via Graph client credentials, expires after 3 minutes, 30s resend
+cooldown, 5 attempts. API keys are loaded only after the code is verified; then
+`on_success(email, access, store)` → `AppController`. Login state isn't remembered.
 
-**Roles**: `authorized_users` (normal) and `admin_users` (admin) are **mutually exclusive** — an
-email lives in exactly one of the two, never both. Being in `admin_users` already implies being
-allowed to log in; `authorized_users` no longer needs to repeat admin emails. There's no in-app
-editor for hand-editing the raw lists, but there *is* an in-app way to manage them: the
-**"Gestionar autenticación"** dialog (`src/ui/auth_config_dialog.py`) lets an admin add a new
-user with a chosen role, promote/demote an existing one (moves them between lists, never
-duplicates), or delete one outright from both lists — all through `AuthConfig.add_or_update_user`
-/ `AuthConfig.remove_user`, which also resync both integrity hashes (see below) as part of the
-same change. `LoginView` passes the authenticated email through `on_success(email)` → `main()`'s
-`show_app(user_email)` → `AppController(page, auth_config, current_user_email, on_logout)`, which
-computes `self.is_admin` once at construction. The "Gestionar autenticación" and "Gestionar
-clientes" options (under the "Configuración" submenu in the side menu) are only enabled when
-`self.is_admin` — everything else (rules, groups, signatures/recommendations reports) is
-available to any authorized user regardless of role.
+**Roles**: "Gestionar autenticación" (`src/ui/auth_config_dialog.py`: users, role, clients, and this
+machine's credential) and "Gestionar clientes" are only enabled when `self.is_admin`. Nobody can edit
+or delete themselves. `FALLBACK_ADMIN_EMAILS` (`central_config.py`) are always admins, whatever the
+central list says.
 
-`FALLBACK_ADMIN_EMAILS` (a frozenset hardcoded in `src/auth_config.py`: `alvarosg@interlan.com.co`,
-`diegosa@interlan.com.co`) are always treated as admin and always allowed to log in, regardless of
-`admin_users`' content or integrity state — the only way to recover admin access if `admin_hash`
-ever gets marked corrupt, since without it a broken `admin_users` would leave no one able to fix
-it from inside the app.
-
-**Integrity check on `authorized_users`/`admin_users`**: since `config/auth_config.json` is
-plain text next to each user's own `.exe`, anyone with access to their own install could hand-edit
-either list (e.g. to self-assign admin). `AuthConfig` guards against this with `users_hash` /
-`admin_hash`: each list, concatenated with `INTEGRITY_KEY` (a constant hardcoded in
-`src/auth_config.py`, not in the JSON), is hashed with SHA-256 via `_compute_list_hash`, and the
-digest is persisted alongside the list. `AuthConfig.load()` recomputes both hashes every time and
-sets `users_integrity_ok` / `admin_integrity_ok` accordingly; if either is missing (first run, or
-intentionally cleared), the current list is adopted as the trusted baseline and re-saved.
-`AuthConfig.check_login(email)` is the single entry point `LoginView._send_code_async` calls: it
-resolves *which* list `email` belongs to (or lets it straight through if it's a
-`FALLBACK_ADMIN_EMAILS` entry) and only checks *that* list's integrity flag — a corrupt
-`admin_hash` blocks admins without affecting normal users, and vice versa. Any change made through
-`add_or_update_user`/`remove_user` re-syncs both hashes automatically, so this only ever triggers
-from a hand-edit made outside the app. To legitimately hand-edit a list anyway, clear the matching
-`*_hash` field to `""` so it gets re-adopted as the new baseline on next launch.
-
-**Secrets and persistence (`src/utils/secure_storage.py`, `src/utils/paths.py`)**: both
-`config/clients.json` (per-client API key + region, via `ClientStore` in `src/config.py`) and
-`config/auth_config.json` (Azure AD tenant/client id/secret + auth allowlist, via `AuthConfig` in
-`src/auth_config.py`) hold real secrets, are git-ignored, and are stored as **plain-text JSON**,
-by design — no encryption at rest — so either file can be edited or copied by hand between
-machines without depending on any single Windows account. Both loaders (`ClientStore.load` /
-`AuthConfig.load`) still detect a *legacy* DPAPI-encrypted file (from before plain text was
-adopted) and migrate it to plain text once, transparently, using `secure_storage.try_decrypt`;
-that one-shot migration helper is now the only thing `secure_storage.py` contains — there is no
-encrypt path left anywhere in the app. Since there's no encryption backing these files, keeping
-them out of git and out of insecure channels (chat, email) is the only protection they get; see
-README's "Seguridad" and "Distribuir a un compañero" sections.
+**Secrets on disk**: `config/auth_config.json` is plain text, git-ignored, and never included by
+`preparar_distribucion.py` (which ships only the example, and fails if a secret file slips in); it's
+handed over separately. The delivery keeps a `config/` folder because 2.1.0's update check requires it.
+`ClientStore.clean_local_secrets` removes the 2.x leftovers (`clients.json`, user lists) in the
+packaged app only, keeping a `clients.json` with clients unknown to the central list.
+`src/utils/secure_storage.py` only decrypts a legacy DPAPI credential file.
 
 `src/utils/paths.py::app_root()` is what makes all of this location-agnostic between
 `python main.py` (project root) and the packaged `.exe` (folder containing the exe).

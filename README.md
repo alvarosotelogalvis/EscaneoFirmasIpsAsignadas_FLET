@@ -8,7 +8,7 @@ Reescritura de la app original en Tkinter (`EscaneoFirmasIPSAsignadas`), con:
 
 - Interfaz nueva en [Flet](https://flet.dev) (Material 3, modo claro/oscuro).
 - Gestión de clientes desde la propia interfaz (sin editar código ni recompilar).
-- API keys fuera del código fuente, en `config/clients.json` (excluido de git).
+- API keys, usuarios y roles centralizados en OneDrive; en cada equipo solo queda la credencial de la app.
 - Caché de reglas/grupos por cliente en `cache/`.
 - Reportes con fecha y hora en `output/`.
 - Los equipos sin reglas asignadas ahora también aparecen en el reporte (antes se omitían).
@@ -23,10 +23,8 @@ EscaneoFirmasIpsAsignadas_FLET/
 ├── CHANGELOG.md                # Cambios de cada versión de la app
 ├── requirements.txt
 ├── config/
-│   ├── clients.example.json    # Plantilla de ejemplo (sí se versiona)
-│   ├── clients.json            # Clientes reales (NO se versiona, texto plano)
 │   ├── auth_config.example.json # Plantilla de ejemplo (sí se versiona)
-│   ├── auth_config.json        # Credenciales del tenant + lista blanca (NO se versiona, texto plano)
+│   ├── auth_config.json        # Credencial de Microsoft Graph (NO se versiona, texto plano)
 │   └── monthly_report.json     # Preferencias locales del informe mensual (NO se versiona)
 ├── assets/                     # Logos del encabezado + informe_mensual/plantillas/ (HTML de las vistas)
 ├── cache/                      # rules_<cliente>.json / groups_<cliente>.json / informe_mensual/ (generado)
@@ -34,11 +32,12 @@ EscaneoFirmasIpsAsignadas_FLET/
 └── src/
     ├── app.py                  # Controlador principal: arma la UI y conecta acciones
     ├── version.py              # Versión de la app (único lugar donde se cambia)
-    ├── config.py                # Carga/guarda clientes (Client, ClientStore)
+    ├── config.py                # Clientes de la sesión (Client, ClientStore)
     ├── auth_config.py            # Carga config/auth_config.json (AuthConfig)
     ├── theme.py                 # Paleta y tema visual
     ├── services/
     │   ├── trendmicro_api.py    # Cliente HTTP de la API de Trend Micro
+    │   ├── central_config.py    # Usuarios, roles y API keys centralizados en OneDrive
     │   ├── report_builder.py    # Construcción de los Excel de salida
     │   ├── graph_mailer.py      # Envío del OTP por correo vía Microsoft Graph
     │   ├── otp_service.py       # Generación/verificación de códigos OTP (en memoria)
@@ -185,8 +184,8 @@ cliente elegido, con enlaces al CSV y al Excel en SharePoint.
 Antes de llegar a la pantalla principal, la app pide iniciar sesión:
 
 1. El usuario ingresa su correo corporativo (`@interlan.com.co`).
-2. Si el correo termina en ese dominio **y** está en la lista blanca de `config/auth_config.json`
-   (texto plano, ver [Seguridad](#seguridad)), se genera un código OTP de 6 dígitos y se envía
+2. Si el correo termina en ese dominio **y** está en la lista central de usuarios (ver
+   [Configuración central](#configuración-central)), se genera un código OTP de 6 dígitos y se envía
    por correo mediante Microsoft Graph. El código vence en 3 minutos; hay un botón para
    reenviarlo con un cooldown de 30 segundos y un máximo de 5 intentos de verificación por
    código.
@@ -212,100 +211,51 @@ de la API de un cliente: **equipos**, **reglas IPS** y **grupos / filiales**.
 Los mismos datos del día los usan Vuln. Management y el informe mensual, así que consultarlos aquí
 evita descargarlos de nuevo en esos módulos (y viceversa).
 
-### Roles: admin vs. usuario normal
+### Configuración central
 
-`authorized_users` (usuarios normales) y `admin_users` (administradores) son **mutuamente
-excluyentes**: un correo vive en una sola de las dos listas a la vez, nunca en ambas. Estar en
-`admin_users` ya implica poder loguearse (no hace falta repetir el correo en `authorized_users`).
-Cambiar el rol de alguien lo *mueve* de una lista a la otra; eliminarlo lo saca de ambas de forma
-definitiva. Desde la app, todo esto se hace con el botón **Gestionar autenticación** (ver más
-abajo) — no hace falta editar el JSON a mano para esto.
+Los usuarios, los roles y las API keys están en el OneDrive de administración, no en cada equipo:
 
-Los botones **Gestionar autenticación** y **Gestionar clientes** (con las API keys de Trend
-Micro) solo están habilitados para quien tiene rol admin; a un usuario normal le aparecen
-deshabilitados con un tooltip indicándolo. El resto de la app (actualizar reglas, grupos,
-reportes de firmas y recomendaciones) está disponible para cualquier usuario autorizado, sea
-admin o no.
+```
+Apps/ManagerApps/
+├── Keys/TrendMicro.json                 clientes: nombre, región y API key
+└── PermisosRoles/GestorFirmasIPS.json   usuarios: correo, rol y clientes; correo remitente y dominio
+```
 
-Como red de seguridad, dos correos (`alvarosg@interlan.com.co` y `diegosa@interlan.com.co`) están
-hardcodeados en `FALLBACK_ADMIN_EMAILS` (`src/auth_config.py`) y **siempre** pueden loguearse
-como admin, pase lo que pase en el JSON o con los hashes de abajo. Sin esto, un `admin_users`
-corrupto podría dejar a la app sin ningún admin capaz de arreglarlo.
+La app los lee con Microsoft Graph en cada inicio de sesión y los mantiene solo en memoria. **Sin
+conexión con esa carpeta no se puede entrar.** Un cambio vale para todo el equipo desde el siguiente
+inicio de sesión de cada persona. Cada archivo guarda en `cambios` quién hizo qué (sin las keys), y
+el historial de versiones de OneDrive permite volver a una versión anterior.
 
-### Gestionar usuarios y roles desde la app
+### Roles y clientes por usuario
 
-Dentro de **Gestionar autenticación** (solo admins), además de rotar las credenciales del
-tenant:
+- **Administrador:** ve todos los clientes y puede usar **Gestionar autenticación** y **Gestionar
+  clientes**.
+- **Usuario:** ve solo los clientes que tenga asignados (uno, varios o ninguno).
 
-- **Agregar usuario o cambiar rol**: escribe un correo (nuevo o existente) y marca si debe ser
-  administrador; un solo botón sirve tanto para dar de alta a alguien nuevo como para
-  ascender/degradar a quien ya estaba.
-- Cada usuario de la lista tiene una flecha para ascender/quitarle el rol admin, y un ícono de
-  papelera para **eliminarlo definitivamente** (ya no podrá loguearse hasta que se vuelva a
-  agregar).
+Desde **Gestionar autenticación** se agregan usuarios, se cambia su rol y sus clientes (lápiz) o se
+eliminan (papelera). Nadie puede cambiarse ni eliminarse a sí mismo.
 
-### Integridad de `authorized_users` y `admin_users`
-
-Como ambas listas viven en texto plano junto al `.exe` de cada usuario, cualquiera con acceso a
-su propia instalación podría editarlas a mano (por ejemplo, para auto-asignarse el rol de admin).
-Para detectarlo, `config/auth_config.json` guarda `users_hash` y `admin_hash`: un hash de cada
-lista combinada con una clave fija en el código (`INTEGRITY_KEY` en `src/auth_config.py`, **no**
-en el JSON). En cada intento de login, la app recalcula el hash **de la lista a la que pertenece
-ese correo** y lo compara contra el guardado:
-
-- Si el correo está en `admin_users` y `admin_hash` no coincide, se le niega el login (aunque
-  `users_hash` esté perfecto) — salvo que sea uno de los `FALLBACK_ADMIN_EMAILS` de arriba.
-- Si está en `authorized_users` y `users_hash` no coincide, se le niega el login igual, sin
-  afectar a los admins.
-
-Es decir, un hash corrupto solo bloquea a quienes pertenecen a esa lista, no a todo el mundo.
-
-Si agregaste, ascendiste, degradaste o eliminaste usuarios **desde la app**, esto nunca pasa: el
-propio botón recalcula y guarda el hash correcto en el mismo paso. Este mecanismo solo se activa
-si alguien edita `config/auth_config.json` a mano por fuera de la app. Para hacerlo de todas
-formas:
-
-1. Edita la lista correspondiente en `config/auth_config.json`.
-2. Borra el valor de `users_hash` y/o `admin_hash` (déjalo en `""`) según qué lista cambiaste.
-3. Abre la app: al no encontrar un hash guardado para esa lista, adopta el estado actual como
-   línea base y lo vuelve a calcular automáticamente.
-
-Si el login se bloquea por este motivo sin que hayas hecho un cambio intencional, alguien editó
-esa lista a mano sin pasar por este procedimiento — revisa el archivo antes de repetir el paso 2.
+`alvarosg@interlan.com.co` y `diegosa@interlan.com.co` están en `FALLBACK_ADMIN_EMAILS`
+(`src/services/central_config.py`): siempre entran como administradores, aunque alguien los quite de
+la lista.
 
 ### Configurar `config/auth_config.json`
 
-La primera vez, parte de `config/auth_config.example.json` y complétalo con los valores reales;
-tanto la plantilla como el archivo real se guardan en texto plano, sin cifrar (ver sección
-[Seguridad](#seguridad)):
+Es lo único secreto que queda en cada equipo. Parte de `config/auth_config.example.json`:
 
 ```json
 {
   "tenant_id": "TENANT-ID-AZURE",
   "client_id": "CLIENT-ID-APP-REGISTRATION",
-  "client_secret": "CLIENT-SECRET",
-  "sender_email": "notificaciones@interlan.com.co",
-  "allowed_domain": "interlan.com.co",
-  "authorized_users": ["usuario1@interlan.com.co", "usuario2@interlan.com.co"],
-  "admin_users": ["usuario1@interlan.com.co"]
+  "client_secret": "CLIENT-SECRET"
 }
 ```
 
-- `authorized_users` es la lista blanca de correos que pueden entrar (además de pertenecer al
-  dominio `allowed_domain`).
-- `admin_users` es el subconjunto de `authorized_users` con rol de administrador (ver
-  [Roles: admin vs. usuario normal](#roles-admin-vs-usuario-normal)).
-- `sender_email` es el buzón desde el que se enviarán los correos con el OTP.
-- No hace falta incluir `users_hash`/`admin_hash` al crear el archivo por primera vez: la app los
-  calcula solos en el primer arranque (ver
-  [Integridad de authorized_users y admin_users](#integridad-de-authorized_users-y-admin_users)).
+Si la carpeta central cambia de lugar, se agregan `central_owner` (correo del dueño del OneDrive) y
+`central_folder` (ruta de la carpeta); no hace falta una versión nueva.
 
-Para rotar el `client_secret` (expira periódicamente en Azure AD), el `tenant_id` o el
-`client_id` después de ese primer arranque, no hace falta editar el JSON a mano: usa el botón
-**Gestionar autenticación** en la pantalla principal. `sender_email`, `allowed_domain` y las
-listas `authorized_users`/`admin_users` se muestran ahí como referencia, pero por el momento son
-fijas y no se editan desde la app (se siguen editando a mano en `config/auth_config.json`, como
-se explica arriba).
+El `client_secret` vence periódicamente en Azure AD. Al rotarlo hay que cambiarlo **en cada equipo**,
+reemplazando el archivo o desde **Gestionar autenticación** (administradores).
 
 ### App Registration en Azure AD (tenant de Interlan)
 
@@ -323,10 +273,10 @@ Graph, por lo que se necesita una aplicación registrada en el tenant:
 4. Copia el **Application (client) ID** en `client_id` y el **Directory (tenant) ID** en
    `tenant_id` (ambos visibles en la página **Overview** de la app).
 5. (Recomendado) Como el permiso de aplicación `Mail.Send` por defecto permite enviar como
-   cualquier buzón del tenant, restringe el alcance de la app a `sender_email` únicamente con una
+   cualquier buzón del tenant, restringe el alcance de la app a el correo remitente únicamente con una
    [Application Access Policy](https://learn.microsoft.com/graph/auth-limit-mailbox-access) en
    Exchange Online (`New-ApplicationAccessPolicy` con el `client_id` de la app y un grupo/buzón
-   que solo incluya `sender_email`).
+   que solo incluya el correo remitente).
 
 ## Empaquetar a ejecutable
 
@@ -379,43 +329,32 @@ tienen este aviso.
 
 ### Distribuir a un compañero (primer arranque por máquina)
 
-`config/clients.json` y `config/auth_config.json` se guardan en texto plano (ver
-[Seguridad](#seguridad)), así que distribuirlos es simple — no hay ningún cifrado atado a tu
-cuenta de Windows que le impida a otra persona abrirlos en la suya:
+La carpeta de la app no lleva secretos; la credencial se entrega aparte:
 
 1. Entrégale la carpeta que arma `python preparar_distribucion.py` (por defecto en
    `<OneDrive>\Apps\AppGestorFirmasIPS\AppV<versión>`; `--build` recompila antes): `GestorFirmasIPS.exe` + las
-   DLLs de `_internal/` + `assets/` + `config/` + un `LEEME.txt`. Si la compartes en OneDrive,
+   DLLs de `_internal/` + `assets/` + `config/` (sin la credencial) + un `LEEME.txt`. Si la compartes en OneDrive,
    hazlo solo con personas específicas y permiso "Puede ver"; comparte la raíz
    `AppGestorFirmasIPS` (la que abre "Acerca de"). Cada versión queda en su subcarpeta y el script
    no toca las de otras versiones. Cada persona la copia a su disco (fuera de OneDrive) y
    la ejecuta desde ahí.
-2. Antes de correr el script, agrega el correo de esa persona en **Gestionar autenticación**: el
-   `config/auth_config.json` y el `config/clients.json` que viajan en la carpeta son copias de los
-   tuyos (con las API keys y las credenciales reales del tenant). Si la carpeta no va por OneDrive
-   con permisos restringidos, usa un canal seguro (gestor de contraseñas de la empresa, o un zip
-   cifrado con contraseña compartida por otro canal) — no por correo o chat tal cual, porque
-   quedaría en el historial en texto plano.
-3. Esa persona copia la carpeta a su disco y abre `GestorFirmasIPS.exe`.
+2. Agrégala en **Gestionar autenticación** con sus clientes.
+3. Entrégale `config/auth_config.json` por un canal seguro (gestor de contraseñas de la empresa o un
+   zip cifrado con la contraseña por otro canal), no por correo o chat. Va en la carpeta `config` de
+   su copia. Quien actualiza desde la 2.x conserva el que ya tiene.
 
-Después de este primer arranque, para rotar el `client_secret` del tenant o agregar/editar
-clientes, cada persona usa **Gestionar autenticación** / **Gestionar clientes** directamente
-desde la app — ya no hace falta tocar los archivos a mano en su máquina.
+Al iniciar sesión por primera vez con la 3.0.0, la app borra del equipo el `config/clients.json` y las
+listas de usuarios que dejaba la 2.x. Si ese archivo tiene algún cliente que no está en la lista
+central, lo conserva y avisa en Actividad.
 
 ## Seguridad
 
-`config/clients.json` y `config/auth_config.json` contienen secretos reales (API keys y el
-client secret del App Registration, respectivamente) y **no deben subirse a git ni compartirse
-fuera del equipo**. Ambos ya están excluidos en `.gitignore`. Si vas a versionar este proyecto en
-un repositorio compartido, verifica antes de tu primer `git add` que ninguno de los dos quede
-incluido.
-
-Ambos se guardan **en texto plano**, a propósito: así cualquiera de los dos se puede editar o
-copiar a mano entre máquinas sin quedar atado a ninguna cuenta de Windows en particular (a
-diferencia de un cifrado con DPAPI, que solo lo puede leer la cuenta que lo generó, en esa misma
-máquina). No hay cifrado en disco que los respalde, así que toda la protección depende de
-mantenerlos fuera de git y de compartirlos solo por canales seguros, como se indica arriba.
-
-Si alguno de los dos archivos quedó cifrado con DPAPI por una versión anterior de la app (antes
-de este cambio), la primera vez que se lea se descifra automáticamente y se reescribe en texto
-plano en el mismo lugar — no hace falta ninguna acción manual para migrarlo.
+- **`config/auth_config.json` da acceso a todo.** Está en texto plano, y quien lo copie puede leer con
+  él la carpeta central (y los demás archivos que permita el App Registration), aunque OneDrive la
+  muestre como privada. No debe subirse a git ni compartirse por canales inseguros.
+- **La asignación de clientes la aplica la app**: ordena quién usa qué, pero no es una barrera frente a
+  alguien que use la credencial por fuera de ella. Para eso haría falta que cada persona entrara con
+  su cuenta Microsoft, lo que requiere cambiar el App Registration.
+- **La carpeta central está en un OneDrive personal.** Si esa cuenta se desactiva, nadie puede entrar
+  a la app hasta mover la carpeta y cambiar `central_owner` en cada equipo.
+- Si alguien deja el equipo o se pierde un equipo, rota el `client_secret` y las API keys.

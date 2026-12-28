@@ -13,6 +13,7 @@ from src import theme
 from src.auth_config import AuthConfig
 from src.config import ClientStore
 from src.services import update_check
+from src.services.central_config import AccessList
 from src.services.data_freshness import file_time, is_today, today_file_time
 from src.services.recommendations_scanner import ScanCancelled, scan_recommendations
 from src.services.report_builder import (
@@ -49,13 +50,17 @@ ACTIVITY_HEIGHT_RATIO = 0.8
 
 
 class AppController:
-    def __init__(self, page: ft.Page, auth_config: AuthConfig, current_user_email: str, on_logout):
+    def __init__(
+        self, page: ft.Page, auth_config: AuthConfig, access: AccessList, store: ClientStore,
+        current_user_email: str, on_logout,
+    ):
         self.page = page
         self.auth_config = auth_config
+        self.access = access
         self.current_user_email = current_user_email
         self._on_logout = on_logout
-        self.is_admin = auth_config.is_admin(current_user_email)
-        self.store = ClientStore.load()
+        self.is_admin = access.is_admin(current_user_email)
+        self.store = store
         self.selected_client_name: str | None = None
         # Solo cachés de hoy (src/services/data_freshness.py): los de días anteriores no se cargan.
         self.rules_cache: dict | None = None
@@ -289,8 +294,8 @@ class AppController:
             (
                 "Selecciona un cliente",
                 "Elige el cliente sobre el que quieres trabajar en el desplegable 'Cliente'. "
-                "Si no aparece en la lista, un administrador puede agregarlo desde "
-                "Configuración → Gestionar clientes.",
+                "Solo aparecen los que tienes asignados; un administrador los asigna desde "
+                "Configuración → Gestionar autenticación.",
             ),
             (
                 "Actualiza las reglas IPS",
@@ -571,7 +576,17 @@ class AppController:
 
         self.log_panel.log("Aplicación iniciada.", "info")
         if not self.store.clients:
-            self.log_panel.log("No hay clientes configurados. Usa 'Gestionar clientes' para agregar uno.", "warning")
+            self.log_panel.log(
+                "No hay clientes configurados. Usa 'Gestionar clientes' para agregar uno." if self.is_admin
+                else "No tienes clientes asignados. Pide a un administrador que te asigne uno y vuelve a iniciar sesión.",
+                "warning",
+            )
+        try:
+            notice = self.store.clean_local_secrets()
+        except (OSError, ValueError) as ex:
+            notice = f"No se pudieron borrar los secretos que la versión anterior guardaba en config/: {ex}"
+        if notice:
+            self.log_panel.log(notice, "warning")
 
         # Aviso de versión nueva: lo llena check_for_update cuando la app ya está en pantalla.
         self._update_banner = ft.Container(visible=False)
@@ -747,7 +762,9 @@ class AppController:
         open_clients_dialog(self.page, self.store, on_change)
 
     def _open_auth_settings(self, e):
-        open_auth_config_dialog(self.page, self.auth_config)
+        open_auth_config_dialog(
+            self.page, self.auth_config, self.access, self.store.names(), self.current_user_email
+        )
 
     def _toggle_theme(self, e):
         is_dark = self.page.theme_mode == ft.ThemeMode.DARK
@@ -1092,11 +1109,11 @@ def main(page: ft.Page) -> None:
         page.add(login_view.build(on_success=show_app))
         page.update()
 
-    def show_app(user_email: str):
+    def show_app(user_email: str, access: AccessList, store: ClientStore):
         page.controls.clear()
         page.window.maximized = True
         page.window.update()
-        controller = AppController(page, auth_config, user_email, on_logout=show_login)
+        controller = AppController(page, auth_config, access, store, user_email, on_logout=show_login)
         page.add(controller.build())
         controller.log_panel.mounted = True
         page.update()
@@ -1108,8 +1125,8 @@ def main(page: ft.Page) -> None:
                 expand=True,
                 alignment=ft.alignment.Alignment.CENTER,
                 content=ft.Text(
-                    "Falta configurar config/auth_config.json (ver config/auth_config.example.json). "
-                    "Contacta al administrador.",
+                    "Falta el archivo config/auth_config.json, o no es válido. "
+                    "Pídelo a un administrador y cópialo en la carpeta config, junto a la app.",
                     size=14, color=theme.ERROR, text_align=ft.TextAlign.CENTER, selectable=True,
                 ),
             )

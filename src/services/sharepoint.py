@@ -45,15 +45,15 @@ class ConcurrencyConflict(SharePointUnavailable):
     """Otro usuario cambió (o creó) el archivo entre la lectura y la escritura."""
 
 
-def label(path: str) -> str:
+def label(path: str, owner: str | None = None) -> str:
     """Ruta legible para mensajes: "SharePoint · Linea TrendMicro › Documentos › Key_pass › ..."."""
-    return f"{SITE_LABEL} › {' › '.join(path.split('/'))}"
+    return f"{f'OneDrive de {owner}' if owner else SITE_LABEL} › {' › '.join(path.split('/'))}"
 
 
 class SharePoint:
     def __init__(self):
         config = AuthConfig.load()
-        if not (config.tenant_id and config.client_id and config.client_secret):
+        if config is None:
             raise SharePointUnavailable(
                 "Faltan las credenciales de Microsoft Graph (tenant, client id y secret) en "
                 "config/auth_config.json; sin ellas no se puede acceder a SharePoint."
@@ -112,19 +112,23 @@ class SharePoint:
             self._drive_url = f"{GRAPH}/sites/{site['id']}/drive"
         return self._drive_url
 
-    def _item_url(self, path: str) -> str:
+    def _item_url(self, path: str, owner: str | None = None) -> str:
+        if owner:
+            return self._user_item_url(owner, path)
         return f"{self._drive()}/root:/{quote(path.strip('/'), safe='/')}"
 
     # ------------------------------------------------------------ operaciones
+    # Con `owner`, item/download/upload trabajan sobre el OneDrive de esa persona en vez de la
+    # biblioteca del equipo.
 
-    def item(self, path: str) -> dict | None:
+    def item(self, path: str, owner: str | None = None) -> dict | None:
         """Metadatos del archivo o carpeta (eTag, size, lastModifiedDateTime, webUrl...), o None si no existe."""
-        response = self._request("GET", self._item_url(path), allow=(404,))
+        response = self._request("GET", self._item_url(path, owner), allow=(404,))
         return None if response.status_code == 404 else response.json()
 
-    def download(self, path: str) -> tuple[bytes, str] | None:
+    def download(self, path: str, owner: str | None = None) -> tuple[bytes, str] | None:
         """(contenido, eTag) del archivo, o None si no existe."""
-        meta = self.item(path)
+        meta = self.item(path, owner)
         if meta is None:
             return None
         # downloadUrl ya viene autenticada (y temporal): no lleva el token de Graph.
@@ -132,7 +136,10 @@ class SharePoint:
             response = requests.get(meta["@microsoft.graph.downloadUrl"], timeout=TIMEOUT)
             response.raise_for_status()
         except requests.RequestException as ex:
-            raise SharePointUnavailable(f"No se pudo descargar {label(path)}: {ex}") from ex
+            # Sin el detalle de `ex`: trae la URL temporal, que da acceso al archivo sin credenciales.
+            raise SharePointUnavailable(
+                f"No se pudo descargar {label(path, owner)} ({type(ex).__name__})."
+            ) from None
         return response.content, meta["eTag"]
 
     def download_to(self, path: str, destination: Path, chunk_size: int = 1 << 20) -> dict:
@@ -150,10 +157,13 @@ class SharePoint:
             raise SharePointUnavailable(f"No se pudo descargar {label(path)}: {ex}") from ex
         return meta
 
-    def upload(self, path: str, content: bytes, *, if_match: str | None = None, create_only: bool = False) -> dict:
+    def upload(
+        self, path: str, content: bytes, *, if_match: str | None = None, create_only: bool = False,
+        owner: str | None = None,
+    ) -> dict:
         """Sube `content` a `path` (crea las carpetas que falten). Con `if_match` solo si el archivo
         sigue en esa versión; con `create_only` solo si no existe. Si no, ConcurrencyConflict."""
-        url = self._item_url(path) + ":/content"
+        url = self._item_url(path, owner) + ":/content"
         headers = {"Content-Type": "application/octet-stream"}
         if if_match:
             headers["If-Match"] = if_match
@@ -161,7 +171,7 @@ class SharePoint:
             url += "?@microsoft.graph.conflictBehavior=fail"
         response = self._request("PUT", url, ok=(200, 201), allow=(409, 412), headers=headers, data=content)
         if response.status_code in (409, 412):
-            raise ConcurrencyConflict(f"Otro usuario modificó {label(path)} al mismo tiempo.")
+            raise ConcurrencyConflict(f"Otro usuario modificó {label(path, owner)} al mismo tiempo.")
         return response.json()
 
     def delete(self, path: str) -> None:
@@ -172,7 +182,7 @@ class SharePoint:
         response = self._request("GET", self._item_url(path) + ":/children", allow=(404,))
         return [] if response.status_code == 404 else response.json().get("value", [])
 
-    # ------------------------------------------------------------ OneDrive de un usuario (solo lectura)
+    # ------------------------------------------------------------ OneDrive de un usuario
 
     @staticmethod
     def _user_item_url(owner: str, path: str) -> str:
@@ -198,3 +208,10 @@ def client() -> SharePoint:
         if _client is None:
             _client = SharePoint()
         return _client
+
+
+def reset() -> None:
+    """Descarta el cliente compartido, para que el siguiente use la credencial recién guardada."""
+    global _client
+    with _client_lock:
+        _client = None

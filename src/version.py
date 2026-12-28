@@ -8,4 +8,4 @@ La usan "Ayuda > Acerca de", las propiedades del .exe (build.py) y el LEEME.txt 
 Al cambiarla, agregar la entrada correspondiente en CHANGELOG.md.
 """
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "3.0.0"
