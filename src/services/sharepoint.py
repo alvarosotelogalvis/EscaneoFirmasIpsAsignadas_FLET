@@ -172,6 +172,20 @@ class SharePoint:
         response = self._request("GET", self._item_url(path) + ":/children", allow=(404,))
         return [] if response.status_code == 404 else response.json().get("value", [])
 
+    # ------------------------------------------------------------ OneDrive de un usuario (solo lectura)
+
+    @staticmethod
+    def _user_item_url(owner: str, path: str) -> str:
+        return f"{GRAPH}/users/{quote(owner)}/drive/root:/{quote(path.strip('/'), safe='/')}"
+
+    def user_children(self, owner: str, path: str) -> list[dict]:
+        """Contenido de una carpeta del OneDrive de `owner` ([] si no existe)."""
+        response = self._request("GET", self._user_item_url(owner, path) + ":/children", allow=(404,))
+        return [] if response.status_code == 404 else response.json().get("value", [])
+
+    def user_file(self, owner: str, path: str) -> bytes:
+        return self._request("GET", self._user_item_url(owner, path) + ":/content").content
+
 
 _client: SharePoint | None = None
 _client_lock = threading.Lock()

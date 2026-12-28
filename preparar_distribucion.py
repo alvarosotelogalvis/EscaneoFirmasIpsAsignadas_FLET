@@ -10,6 +10,7 @@ Resultado (destino por defecto: <OneDrive>\\Apps\\AppGestorFirmasIPS\\AppV<versi
     assets\\                           <- la app la busca junto al .exe
     config\\auth_config.json, config\\clients.json
     LEEME.txt                          <- instrucciones para los compañeros
+    version.json                       <- novedades y tamaño, para el aviso de versión nueva de la app
 
 No copia cache\\, output\\ ni config\\monthly_report.json (son de cada máquina).
 Cada versión va en su propia subcarpeta; las de otras versiones no se tocan. Si se vuelve a preparar
@@ -24,6 +25,7 @@ cada compañero y la app no podría guardar su config.
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -31,12 +33,12 @@ from datetime import datetime
 from pathlib import Path
 
 from build import force_remove  # borra aunque OneDrive deje carpetas en solo lectura
+from src.services.update_check import INFO_FILE, VERSION_FOLDER_PREFIX
 from src.version import APP_VERSION
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist" / "app" / "GestorFirmasIPS"
 EXE = DIST / "GestorFirmasIPS.exe"
-VERSION_FOLDER_PREFIX = "AppV"  # subcarpeta de cada versión: AppV2.1.0
 CONFIG_FILES = ("auth_config.json", "clients.json")
 
 LEEME = """\
@@ -93,6 +95,15 @@ def exe_version() -> str:
     return result.stdout.strip()
 
 
+def release_notes() -> str:
+    """La sección de APP_VERSION en CHANGELOG.md (Markdown), sin su título."""
+    text = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    match = re.search(rf"^## {re.escape(APP_VERSION)}\b[^\n]*\n(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not match or not match.group(1).strip():
+        fail(f"CHANGELOG.md no tiene los cambios de la versión {APP_VERSION}.")
+    return match.group(1).strip()
+
+
 def check_auth_config() -> None:
     """Valida que los hashes de integridad coincidan, sin cargar AuthConfig (que reescribe el archivo)."""
     sys.path.insert(0, str(ROOT))
@@ -144,6 +155,8 @@ def main() -> None:
         print("AVISO: hay cambios en src/ o assets/ posteriores al build. "
               "Usa --build si quieres incluirlos.")
 
+    notes = release_notes()
+
     print("Validando configuración:")
     check_auth_config()
     check_clients()
@@ -169,8 +182,14 @@ def main() -> None:
     (dest / "LEEME.txt").write_text(
         LEEME.format(version=APP_VERSION, carpeta=dest.name, fecha=datetime.now().strftime("%Y-%m-%d %H:%M")), encoding="utf-8")
 
-    size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file()) / 1024 / 1024
-    print(f"Listo: {dest} ({size:.0f} MB)")
+    # "bytes": la app no anuncia la versión hasta que OneDrive haya subido todo.
+    size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file())
+    (dest / INFO_FILE).write_text(
+        json.dumps({"version": APP_VERSION, "bytes": size, "novedades": notes}, ensure_ascii=False, indent=2),
+        encoding="utf-8")
+
+    print(f"Listo: {dest} ({size / 1024 / 1024:.0f} MB)")
+    print("Cuando OneDrive termine de subirla, la app avisará de la versión nueva a quienes tengan una anterior.")
     print("Hereda los permisos de la carpeta raíz: revisa que solo el equipo la vea, con permiso 'Puede ver'.")
 
 

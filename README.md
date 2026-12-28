@@ -366,6 +366,12 @@ las propiedades del `.exe` y en el `LEEME.txt`. En cada entrega:
    `.exe` es de otra versión.
 4. Tras el commit, etiqueta la entrega: `git tag -a v2.1.0 -m "Versión 2.1.0"`.
 
+Al iniciar sesión, la app revisa la carpeta de OneDrive `AppGestorFirmasIPS` y, si hay una carpeta
+`AppV<versión>` más nueva que la instalada, muestra una franja con las novedades y un botón para
+abrir la carpeta. Es azul y se puede cerrar; si cambia el número mayor es roja y no se cierra. No
+aparece hasta que OneDrive termine de subir la versión. Las versiones anteriores a la 2.1.0 no
+tienen este aviso.
+
 ### Distribuir a un compañero (primer arranque por máquina)
 
 `config/clients.json` y `config/auth_config.json` se guardan en texto plano (ver

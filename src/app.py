@@ -12,6 +12,7 @@ import flet as ft
 from src import theme
 from src.auth_config import AuthConfig
 from src.config import ClientStore
+from src.services import update_check
 from src.services.data_freshness import file_time, is_today, today_file_time
 from src.services.recommendations_scanner import ScanCancelled, scan_recommendations
 from src.services.report_builder import (
@@ -42,13 +43,6 @@ from src.version import APP_VERSION
 
 APP_OWNER = "Interlan SAS"
 APP_CONTACT = "desarrollo1@interlan.com.co"
-# Carpeta de OneDrive desde donde se distribuye la app (preparar_distribucion.py). Solo la abre quien
-# tenga permiso sobre ella.
-APP_FOLDER_URL = (
-    "https://interlan-my.sharepoint.com/my?id=%2Fpersonal%2Falvarosg%5Finterlan%5Fcom%5Fco%2FDocuments"
-    "%2FApps%2FAppGestorFirmasIPS&viewid=a54dccbd%2D5d8b%2D4a11%2D992d%2Da10b733ca452"
-    "&share=cgq7%5Frb3XCVtTJZWrhLFk5RSEgUDbhuWwNZXlWZiF2qqOhivKA"
-)
 # Alto del panel de Actividad respecto al alto de la ventana.
 ACTIVITY_HEIGHT_RATIO = 0.8
 
@@ -281,7 +275,7 @@ class AppController:
                         "Abrir carpeta de la app en OneDrive",
                         icon=ft.Icons.FOLDER_SHARED_OUTLINED,
                         tooltip="Solo pueden abrirla las personas con permiso sobre la carpeta.",
-                        on_click=lambda e: webbrowser.open(APP_FOLDER_URL),
+                        on_click=lambda e: webbrowser.open(update_check.FOLDER_URL),
                     ),
                 ],
             ),
@@ -578,7 +572,64 @@ class AppController:
         if not self.store.clients:
             self.log_panel.log("No hay clientes configurados. Usa 'Gestionar clientes' para agregar uno.", "warning")
 
-        return ft.Column(expand=True, spacing=0, controls=[header, body, footer])
+        # Aviso de versión nueva: lo llena check_for_update cuando la app ya está en pantalla.
+        self._update_banner = ft.Container(visible=False)
+
+        return ft.Column(expand=True, spacing=0, controls=[header, self._update_banner, body, footer])
+
+    # ------------------------------------------------------------ versión nueva
+
+    async def check_for_update(self):
+        """Muestra la franja de versión nueva si la hay. Si no se puede consultar (sin conexión, sin
+        permiso), solo queda en Actividad: nunca impide usar la app."""
+        try:
+            update = await asyncio.to_thread(update_check.find_update)
+        except Exception as ex:  # noqa: BLE001
+            self.log_panel.log(f"No se pudo comprobar si hay una versión nueva: {ex}", "warning")
+            return
+        if update:
+            self._show_update_banner(update)
+            self.log_panel.log(f"Hay una versión nueva de la app: {update.version} (tienes la {APP_VERSION}).", "warning")
+
+    def _show_update_banner(self, update: update_check.Update):
+        def close(e):
+            self._update_banner.visible = False
+            self.page.update()
+
+        text = f"Hay una versión nueva de la app: {update.version} (tienes la {APP_VERSION})."
+        if update.mandatory:
+            text += " Es necesario actualizar."
+        white = ft.ButtonStyle(color=ft.Colors.WHITE)
+        controls = [
+            ft.Icon(ft.Icons.NEW_RELEASES_OUTLINED, size=18, color=ft.Colors.WHITE),
+            ft.Text(text, size=13, weight=ft.FontWeight.W_600, color=ft.Colors.WHITE, expand=True, selectable=True),
+        ]
+        if update.notes:
+            controls.append(ft.TextButton("Ver novedades", style=white, on_click=lambda e: self._open_update_notes(update)))
+        controls.append(ft.TextButton(
+            "Abrir carpeta", icon=ft.Icons.FOLDER_SHARED_OUTLINED, style=white,
+            on_click=lambda e: webbrowser.open(update_check.FOLDER_URL),
+        ))
+        if not update.mandatory:
+            controls.append(ft.IconButton(
+                icon=ft.Icons.CLOSE, icon_size=16, icon_color=ft.Colors.WHITE,
+                tooltip="Cerrar (vuelve a salir en el próximo inicio)", on_click=close,
+            ))
+        self._update_banner.content = ft.Row(spacing=7, controls=controls)
+        self._update_banner.bgcolor = theme.ERROR if update.mandatory else theme.INFO
+        self._update_banner.padding = ft.Padding.symmetric(horizontal=14, vertical=3)
+        self._update_banner.visible = True
+        self.page.update()
+
+    def _open_update_notes(self, update: update_check.Update):
+        self.page.show_dialog(ft.AlertDialog(
+            title=ft.Text(f"Novedades de la versión {update.version}", selectable=True),
+            content=ft.Container(
+                width=560, height=380,
+                content=ft.Column(scroll=ft.ScrollMode.AUTO, controls=[ft.Markdown(update.notes, selectable=True)]),
+            ),
+            actions=[ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog())],
+        ))
 
     # ------------------------------------------------------------ helpers
 
@@ -1034,6 +1085,7 @@ def main(page: ft.Page) -> None:
         page.add(controller.build())
         controller.log_panel.mounted = True
         page.update()
+        page.run_task(controller.check_for_update)
 
     if auth_config is None:
         page.add(

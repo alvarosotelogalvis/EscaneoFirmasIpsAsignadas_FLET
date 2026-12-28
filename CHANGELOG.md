@@ -19,6 +19,7 @@ las vistas del informe mensual.
   exportación a Excel.
 - Cierre de sesión desde la app.
 - "Acerca de" incluye el enlace a la carpeta de OneDrive donde está la app.
+- Aviso en la parte superior cuando hay una versión más nueva en la carpeta de la app.
 - La versión aparece en las propiedades del `.exe` y en el `LEEME.txt`.
 
 ### Cambios

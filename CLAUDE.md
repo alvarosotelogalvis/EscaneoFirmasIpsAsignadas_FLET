@@ -32,7 +32,11 @@ bundled inside the `.exe` (see `src/utils/paths.py::app_root`).
 **App version**: single source in `src/version.py` (`APP_VERSION`, MAJOR.MINOR.PATCH), used by
 "Acerca de", the `.exe` properties (`build.py`) and `LEEME.txt`; `preparar_distribucion.py` refuses
 an `.exe` whose version differs. Every version bump needs its `CHANGELOG.md` entry; each delivery is
-tagged `vX.Y.Z` in git.
+tagged `vX.Y.Z` in git. **Update notice (`src/services/update_check.py`, user's decision: based on the
+folder, not a separate manifest):** after login `AppController.check_for_update` lists the `AppV*`
+subfolders of the OneDrive distribution folder via Graph and shows a banner if one is newer (major
+bump = red, can't be closed). `version.json` in each folder (written by `preparar_distribucion.py`)
+carries the release notes and total size, so a half-uploaded folder isn't announced.
 
 ## Architecture
 
