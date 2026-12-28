@@ -595,7 +595,7 @@ class MonthlyReportView:
     def _publish(self, view: ReportView, html: str, start: date, end: date, client: str) -> None:
         path = save_view(html, view.key, start, end, client)
         open_in_browser(path)
-        self.log_panel.log(f"Vista generada: {path.name}", "success")
+        self.log_panel.log(f"Vista generada: {path.name}", "success", file=path)
         self._set_busy(False, f"'{view.title}' generada.")
         self.page.run_task(self._refresh_history_count_async)
 

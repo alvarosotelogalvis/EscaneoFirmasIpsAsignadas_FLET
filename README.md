@@ -87,7 +87,8 @@ python main.py
 5. **3. Generar reporte de firmas**: descarga los equipos y cruza cada uno con sus reglas
    asignadas, generando `output/ReporteFirmasIPs_<fecha>_<hora>.xlsx`.
 
-El panel **Actividad** muestra el detalle de cada paso (éxito, advertencias o errores).
+El panel **Actividad** muestra el detalle de cada paso (éxito, advertencias o errores) y, para cada
+archivo generado, su ruta completa con enlaces para abrirlo o abrir su carpeta.
 
 ### Informe mensual
 

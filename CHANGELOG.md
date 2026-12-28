@@ -25,6 +25,8 @@ las vistas del informe mensual.
 ### Cambios
 - Reporte de firmas: la columna `groupID` muestra la filial (BANCOLOMBIA, BAM o BAES) en lugar del
   número. En otros clientes muestra el nombre del grupo raíz.
+- Al generar un archivo, Actividad muestra la ruta completa con enlaces para abrir el archivo o su
+  carpeta. El Gestor de Firmas también lo avisa en una ventana.
 - Los datos de Trend Micro siempre son del día. Si ya hay datos de hoy, la app pregunta si usarlos.
 - Los reportes de firmas y de recomendaciones descargan los grupos automáticamente.
 

@@ -30,6 +30,7 @@ from src.ui.components import menu_item, role_chip, section_card, side_menu, sta
 from src.ui.log_panel import LogPanel
 from src.ui.login_view import LoginView
 from src.ui.monthly_report_view import MonthlyReportView
+from src.ui.saved_file_dialog import show_saved_file_dialog
 from src.ui.trend_explorer_view import TrendExplorerView
 from src.ui.vuln_management_view import VulnManagementView
 from src.utils.paths import (
@@ -881,8 +882,12 @@ class AppController:
             output_path = output_dir() / timestamped_filename(f"Filiales_{client.name}")
             await asyncio.to_thread(build_groups_report, groups, output_path)
 
-            self.log_panel.log(f"Se encontraron {len(groups)} grupos/filiales. Excel: {output_path.name}", "success")
+            self.log_panel.log(f"Se encontraron {len(groups)} grupos/filiales. Excel: {output_path.name}", "success", file=output_path)
             self._set_busy(False, f"Grupos actualizados: {len(groups)}")
+            show_saved_file_dialog(
+                self.page, self.log_panel, "Reporte de grupos / filiales listo",
+                f"{client.name}: {len(groups)} grupos/filiales.", output_path,
+            )
         except asyncio.CancelledError:
             self.log_panel.log("Descarga de grupos/filiales cancelada por el usuario.", "warning")
             self._set_busy(False, "Descarga de grupos/filiales cancelada.")
@@ -931,8 +936,13 @@ class AppController:
                 f"({stats['total_computers']} equipos, {stats['total_rows']} filas, "
                 f"{stats['computers_without_rules']} sin reglas asignadas).",
                 "success",
+                file=output_path,
             )
             self._set_busy(False, "Reporte generado correctamente.")
+            show_saved_file_dialog(
+                self.page, self.log_panel, "Reporte de firmas listo",
+                f"{client.name}: {stats['total_computers']} equipos, {stats['total_rows']} filas.", output_path,
+            )
         except asyncio.CancelledError:
             self.log_panel.log("Generación del reporte de firmas cancelada por el usuario.", "warning")
             self._set_busy(False, "Generación del reporte cancelada.")
@@ -1027,8 +1037,13 @@ class AppController:
                 f"Reporte de recomendaciones generado: {output_path.name} "
                 f"({stats['total_rows']} equipos, {len(result['missing_ids'])} fallidos).",
                 "success",
+                file=output_path,
             )
             self._set_busy(False, "Reporte de recomendaciones generado correctamente.")
+            show_saved_file_dialog(
+                self.page, self.log_panel, "Reporte de recomendaciones listo",
+                f"{client.name}: {stats['total_rows']} equipos, {len(result['missing_ids'])} fallidos.", output_path,
+            )
         except ScanCancelled:
             self._try_load_caches()
             self.log_panel.log(

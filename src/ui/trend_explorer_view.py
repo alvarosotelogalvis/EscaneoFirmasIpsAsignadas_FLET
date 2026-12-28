@@ -8,7 +8,6 @@ src/services/trend_explorer.py.
 """
 
 import asyncio
-import os
 
 import flet as ft
 import requests
@@ -22,6 +21,7 @@ from src.services.trendmicro_api import TrendMicroApiError
 from src.ui.components import section_card
 from src.ui.fresh_data_dialog import choose_trend_refresh
 from src.ui.log_panel import LogPanel
+from src.ui.saved_file_dialog import show_saved_file_dialog
 from src.utils.paths import trend_output_dir
 
 PAGE_SIZE = 100
@@ -148,13 +148,6 @@ class TrendExplorerView:
         if status:
             self.status_text.value = status
         self.page.update()
-
-    def _notify(self, title: str, message: str, actions: list | None = None) -> None:
-        self.page.show_dialog(ft.AlertDialog(
-            title=ft.Text(title, selectable=True),
-            content=ft.Text(message, selectable=True),
-            actions=actions or [ft.TextButton("Aceptar", on_click=lambda e: self.page.pop_dialog())],
-        ))
 
     # ------------------------------------------------------------------ carga
 
@@ -430,13 +423,9 @@ class TrendExplorerView:
             self.log_panel.log(f"Datos de Trend Micro · no se pudo exportar: {ex}", "error")
             self._set_busy(False, "No se pudo exportar.")
             return
-        self.log_panel.log(f"Datos de Trend Micro · exportado {path.name} ({_fmt_int(len(indices))} filas, {len(fields)} campos).", "success")
+        self.log_panel.log(f"Datos de Trend Micro · exportado {path.name} ({_fmt_int(len(indices))} filas, {len(fields)} campos).", "success", file=path)
         self._set_busy(False, f"Exportado: {path.name}")
-        self._notify(
-            "Exportación lista",
-            f"Se guardó {path.name} en {path.parent}.",
-            actions=[
-                ft.TextButton("Abrir carpeta", on_click=lambda e: (self.page.pop_dialog(), os.startfile(path.parent))),
-                ft.FilledButton("Abrir archivo", on_click=lambda e: (self.page.pop_dialog(), os.startfile(path))),
-            ],
+        show_saved_file_dialog(
+            self.page, self.log_panel, "Exportación lista",
+            f"{_fmt_int(len(indices))} filas, {len(fields)} campos.", path,
         )

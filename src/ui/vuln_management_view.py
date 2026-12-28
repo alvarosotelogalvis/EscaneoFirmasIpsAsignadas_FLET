@@ -515,7 +515,7 @@ class VulnManagementView:
                  ("Reglas no encontradas", len(plan.missing_rules))],
             )
             excel_name = excel_path.name
-            self.log_panel.log(f"Detalle de lo no encontrado en {excel_name}.", "warning")
+            self.log_panel.log(f"Detalle de lo no encontrado en {excel_name}.", "warning", file=excel_path)
         except Exception as ex:  # noqa: BLE001
             self.log_panel.log(f"No se pudo guardar el detalle de lo no encontrado: {ex}", "error")
         self._set_busy(False, "Hay equipos o reglas que no existen. Revisa el aviso.")
@@ -642,7 +642,7 @@ class VulnManagementView:
         name = f"{prefix}_{_safe_name(client.name)}"
         excel_path = vuln_output_dir() / timestamped_filename(name)
         build_vuln_results_report(results, excel_path, title, client.name, summary)
-        self.log_panel.log(f"Resultado guardado en {excel_path.name}.", "success")
+        self.log_panel.log(f"Resultado guardado en {excel_path.name}.", "success", file=excel_path)
 
         retry_rows = [r.row for r in results if r.status in va.RETRYABLE_STATUSES]
         if retry_rows:
@@ -652,6 +652,7 @@ class VulnManagementView:
                 f"{len(retry_rows)} fila(s) por reintentar guardadas en {csv_path.name} "
                 "(cárgalo en este módulo para volver a asignarlas).",
                 "warning",
+                file=csv_path,
             )
         return excel_path
 
