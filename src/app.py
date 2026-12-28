@@ -4,6 +4,7 @@ import asyncio
 import json
 import os
 import threading
+import webbrowser
 from datetime import datetime
 
 import flet as ft
@@ -37,10 +38,17 @@ from src.utils.paths import (
     recommendations_cache_file,
     rules_cache_file,
 )
+from src.version import APP_VERSION
 
-APP_VERSION = "2.0.0"
 APP_OWNER = "Interlan SAS"
 APP_CONTACT = "desarrollo1@interlan.com.co"
+# Carpeta de OneDrive desde donde se distribuye la app (preparar_distribucion.py). Solo la abre quien
+# tenga permiso sobre ella.
+APP_FOLDER_URL = (
+    "https://interlan-my.sharepoint.com/my?id=%2Fpersonal%2Falvarosg%5Finterlan%5Fcom%5Fco%2FDocuments"
+    "%2FApps%2FAppGestorFirmasIPS&viewid=a54dccbd%2D5d8b%2D4a11%2D992d%2Da10b733ca452"
+    "&share=cgq7%5Frb3XCVtTJZWrhLFk5RSEgUDbhuWwNZXlWZiF2qqOhivKA"
+)
 # Alto del panel de Actividad respecto al alto de la ventana.
 ACTIVITY_HEIGHT_RATIO = 0.8
 
@@ -269,6 +277,12 @@ class AppController:
                     ft.Text(f"Versión {APP_VERSION}", size=13, selectable=True),
                     ft.Text(f"Propietario: {APP_OWNER}", size=13, selectable=True),
                     ft.Text(f"Contacto: {APP_CONTACT}", size=13, selectable=True),
+                    ft.TextButton(
+                        "Abrir carpeta de la app en OneDrive",
+                        icon=ft.Icons.FOLDER_SHARED_OUTLINED,
+                        tooltip="Solo pueden abrirla las personas con permiso sobre la carpeta.",
+                        on_click=lambda e: webbrowser.open(APP_FOLDER_URL),
+                    ),
                 ],
             ),
             actions=[ft.TextButton("Cerrar", on_click=lambda e: self.page.pop_dialog())],
@@ -645,7 +659,8 @@ class AppController:
             return None, None
 
         self.rules_cache, self.rules_cache_time = load_today(rules_cache_file(client.name), "Las reglas IPS")
-        self.groups_cache, self.groups_cache_time = load_today(groups_cache_file(client.name), "Los grupos/filiales")
+        groups, self.groups_cache_time = load_today(groups_cache_file(client.name), "Los grupos/filiales")
+        self.groups_cache = None if groups is None else {g.get("ID"): g for g in groups}
         self.recommendations_cache, _ = load_today(
             recommendations_cache_file(client.name), "Los datos del escaneo de recomendaciones a medias"
         )
@@ -757,19 +772,17 @@ class AppController:
 
     async def _download_groups(self, client, api: TrendMicroClient) -> list:
         groups = await asyncio.to_thread(api.fetch_computer_groups)
-        groups_by_id = {g.get("ID"): g.get("name", "") for g in groups}
-        groups_cache_file(client.name).write_text(json.dumps(groups_by_id, indent=2, ensure_ascii=False), encoding="utf-8")
-        self.groups_cache = groups_by_id
+        groups_cache_file(client.name).write_text(json.dumps(groups, ensure_ascii=False), encoding="utf-8")
+        self.groups_cache = {g.get("ID"): g for g in groups}
         self.groups_cache_time = datetime.now()
         return groups
 
     async def _choose_cache_refresh(self, client) -> tuple[bool, bool] | None:
         """Antes de los pasos 3 y 4: qué cachés hay que descargar, (reglas, grupos), o None si el
         usuario canceló. Lo que no sea de hoy se descarga sin preguntar; si hay datos de hoy, se
-        pregunta si usarlos. Los grupos son opcionales: solo se tocan si el cliente ya los usaba."""
-        groups_used = groups_cache_file(client.name).exists()
+        pregunta si usarlos. Los grupos siempre se necesitan, para la filial de cada equipo."""
         rules_today = self.rules_cache is not None and is_today(self.rules_cache_time)
-        groups_today = groups_used and self.groups_cache is not None and is_today(self.groups_cache_time)
+        groups_today = self.groups_cache is not None and is_today(self.groups_cache_time)
 
         today = []
         if rules_today:
@@ -782,7 +795,7 @@ class AppController:
             refresh = await ask_use_today_data(self.page, what, min(t for _, t in today), "uno o dos minutos")
             if refresh is None:
                 return None
-        return (refresh or not rules_today, groups_used and (refresh or not groups_today))
+        return (refresh or not rules_today, refresh or not groups_today)
 
     async def _refresh_caches(self, client, api: TrendMicroClient, rules: bool, groups: bool) -> None:
         if rules:

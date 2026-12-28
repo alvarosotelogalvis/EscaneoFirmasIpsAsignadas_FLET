@@ -19,7 +19,7 @@ pip install -r requirements.txt
 
 python main.py          # run in development
 python build.py         # package to dist/app/GestorFirmasIPS/ (flet pack / PyInstaller, onedir)
-python preparar_distribucion.py [--build]   # build + assets + config -> <OneDrive>\Apps\GestorFirmasIPS to share
+python preparar_distribucion.py [--build]   # build + assets + config -> <OneDrive>\Apps\AppGestorFirmasIPS\AppV<version> (other versions untouched)
 ```
 
 There is no test suite and no lint config in this repo.
@@ -28,6 +28,11 @@ There is no test suite and no lint config in this repo.
 because the package has no `__main__.py`). When distributing the `.exe`, the `assets/` folder
 must be copied alongside it — the app looks for it next to the executable at runtime, not
 bundled inside the `.exe` (see `src/utils/paths.py::app_root`).
+
+**App version**: single source in `src/version.py` (`APP_VERSION`, MAJOR.MINOR.PATCH), used by
+"Acerca de", the `.exe` properties (`build.py`) and `LEEME.txt`; `preparar_distribucion.py` refuses
+an `.exe` whose version differs. Every version bump needs its `CHANGELOG.md` entry; each delivery is
+tagged `vX.Y.Z` in git.
 
 ## Architecture
 
@@ -40,9 +45,11 @@ cached steps against a selected client:
 1. **Reglas IPS** — `TrendMicroClient.fetch_intrusion_prevention_rules` paginates
    `/intrusionpreventionrules/search` by increasing `ID`, caches to
    `cache/rules_<client>.json` as `{rule_id: rule}`.
-2. **Grupos/filiales** (optional) — `fetch_computer_groups`, caches to
-   `cache/groups_<client>.json` as `{group_id: group_name}`; only used to resolve a friendly
-   filial name in reports, everything else works without it.
+2. **Grupos/filiales** (optional) — `fetch_computer_groups`, cached as the
+   full list in `cache/trend/groups_<client>.json` (same file as `trend_cache`). Steps 3 and 4
+   download it themselves when it isn't from today. In the signatures report the "groupID" column
+   shows the filial (`report_builder.filial_name`: root group via `parentGroupID`, shortened to
+   BANCOLOMBIA/BAM/BAES by `FILIAL_BY_ROOT_GROUP`, otherwise the root's own name).
 3. **Reporte de firmas** — `fetch_computers` (single `/computers` GET) crossed against the
    rules cache in `report_builder.build_signatures_report`; one row per computer×assigned-rule,
    and a row is still emitted for computers with no rules assigned (this is a deliberate
@@ -68,8 +75,7 @@ used by Vuln. Management, the monthly report (`trend_data.py`) and "Datos de Tre
 today's data. After an assignment, `trend_cache.add_assigned_rules` patches the cached computers
 so a later "Verificar" doesn't report fresh assignments as missing. In the Gestor: switching client loads only today's caches (`AppController._try_load_caches`, which logs the
 ones ignored, including a recommendations scan left half-done on an earlier day); steps 3 and 4 are
-enabled with just a client selected and, before running, download the rules (and the groups, if
-the client already used them) when they aren't from today, or ask when they are
+enabled with just a client selected and, before running, download the rules and the groups when they aren't from today, or ask when they are
 (`_choose_cache_refresh` / `_refresh_caches`).
 
 **Target client rule (whole app, user's decision):** every module and every function works on a

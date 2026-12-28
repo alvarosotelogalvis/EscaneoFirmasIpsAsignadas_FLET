@@ -5,14 +5,16 @@ Uso:
     python preparar_distribucion.py --build         # recompila antes (python build.py)
     python preparar_distribucion.py --destino "D:\\otra\\ruta\\GestorFirmasIPS"
 
-Resultado (destino por defecto: <OneDrive>\\Apps\\GestorFirmasIPS):
+Resultado (destino por defecto: <OneDrive>\\Apps\\AppGestorFirmasIPS\\AppV<versión>):
     GestorFirmasIPS.exe, _internal\\   <- de dist\\app\\GestorFirmasIPS\\
     assets\\                           <- la app la busca junto al .exe
     config\\auth_config.json, config\\clients.json
     LEEME.txt                          <- instrucciones para los compañeros
 
 No copia cache\\, output\\ ni config\\monthly_report.json (son de cada máquina).
-El contenido de la carpeta de destino se reemplaza en cada ejecución (la carpeta se conserva, con sus permisos de OneDrive).
+Cada versión va en su propia subcarpeta; las de otras versiones no se tocan. Si se vuelve a preparar
+la misma versión, se reemplaza el contenido de su carpeta. La raíz AppGestorFirmasIPS es la que se
+comparte y la que abre la app ("Acerca de"); las subcarpetas heredan sus permisos.
 
 Los permisos de "solo lectura" del recurso compartido se ponen en OneDrive (Compartir ->
 "Puede ver"), no aquí: un atributo de solo lectura en los archivos viajaría con la copia de
@@ -28,19 +30,23 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+from build import force_remove  # borra aunque OneDrive deje carpetas en solo lectura
+from src.version import APP_VERSION
+
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist" / "app" / "GestorFirmasIPS"
 EXE = DIST / "GestorFirmasIPS.exe"
+VERSION_FOLDER_PREFIX = "AppV"  # subcarpeta de cada versión: AppV2.1.0
 CONFIG_FILES = ("auth_config.json", "clients.json")
 
 LEEME = """\
 GESTOR DE FIRMAS IPS - INSTALACIÓN
 ==================================
 
-Versión preparada el {fecha}.
+Versión {version}, preparada el {fecha}.
 
 1. NO ejecutes la app desde esta carpeta de OneDrive. Copia la carpeta completa
-   "GestorFirmasIPS" a tu disco, por ejemplo a C:\\GestorFirmasIPS\\
+   "{carpeta}" a tu disco, por ejemplo a C:\\GestorFirmasIPS\\
    (fuera de OneDrive). La app guarda cachés y reportes junto al .exe.
 
 2. Abre GestorFirmasIPS.exe desde tu copia local. Si Windows SmartScreen lo
@@ -69,12 +75,22 @@ def default_destination() -> Path:
     onedrive = os.environ.get("OneDriveCommercial") or os.environ.get("OneDrive")
     if not onedrive:
         fail("No encontré la carpeta de OneDrive; indica --destino.")
-    return Path(onedrive) / "Apps" / "GestorFirmasIPS"
+    return Path(onedrive) / "Apps" / "AppGestorFirmasIPS" / f"{VERSION_FOLDER_PREFIX}{APP_VERSION}"
 
 
 def newest_source_mtime() -> float:
     files = [ROOT / "main.py", *(ROOT / "src").rglob("*.py"), *(ROOT / "assets").rglob("*")]
     return max(f.stat().st_mtime for f in files if f.is_file())
+
+
+def exe_version() -> str:
+    """Versión grabada en las propiedades del .exe ("" si es un build anterior a que se grabara)."""
+    result = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         f"(Get-Item -LiteralPath '{str(EXE).replace(chr(39), chr(39) * 2)}').VersionInfo.ProductVersion"],
+        capture_output=True, text=True, check=True,
+    )
+    return result.stdout.strip()
 
 
 def check_auth_config() -> None:
@@ -117,6 +133,13 @@ def main() -> None:
         if not (ROOT / "config" / name).exists():
             fail(f"Falta config/{name}.")
 
+    # El LEEME.txt lleva la versión: no puede decir una distinta a la del .exe que se entrega.
+    built = exe_version()
+    if built != APP_VERSION:
+        fail(f"El build es de la versión {built or '(sin versión)'} y el código está en {APP_VERSION}. "
+             "Usa --build para recompilar.")
+    print(f"Versión: {APP_VERSION}")
+
     if newest_source_mtime() > EXE.stat().st_mtime:
         print("AVISO: hay cambios en src/ o assets/ posteriores al build. "
               "Usa --build si quieres incluirlos.")
@@ -130,23 +153,25 @@ def main() -> None:
     if dest == ROOT or dest in ROOT.parents or ROOT in dest.parents:
         fail(f"Destino no válido (debe estar fuera del proyecto): {dest}")
 
+    if dest.is_dir() and any(p.is_dir() for p in dest.glob(f"{VERSION_FOLDER_PREFIX}*")):
+        fail(f"{dest} contiene carpetas de versiones y se borrarían. Indica la subcarpeta de la versión.")
+
     print(f"Preparando {dest} ...")
-    # Se vacía el contenido pero se conserva la carpeta: si ya está compartida en OneDrive,
-    # borrarla y recrearla haría perder los permisos de compartir.
+    # Se vacía el contenido pero se conserva la carpeta, por si tiene permisos propios en OneDrive.
     dest.mkdir(parents=True, exist_ok=True)
     for item in dest.iterdir():
-        shutil.rmtree(item) if item.is_dir() else item.unlink()
+        force_remove(item)
     shutil.copytree(DIST, dest, dirs_exist_ok=True)
     shutil.copytree(ROOT / "assets", dest / "assets")
     (dest / "config").mkdir()
     for name in CONFIG_FILES:
         shutil.copy2(ROOT / "config" / name, dest / "config" / name)
     (dest / "LEEME.txt").write_text(
-        LEEME.format(fecha=datetime.now().strftime("%Y-%m-%d %H:%M")), encoding="utf-8")
+        LEEME.format(version=APP_VERSION, carpeta=dest.name, fecha=datetime.now().strftime("%Y-%m-%d %H:%M")), encoding="utf-8")
 
     size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file()) / 1024 / 1024
     print(f"Listo: {dest} ({size:.0f} MB)")
-    print("Ahora compártela en OneDrive solo con las personas del equipo, con permiso 'Puede ver'.")
+    print("Hereda los permisos de la carpeta raíz: revisa que solo el equipo la vea, con permiso 'Puede ver'.")
 
 
 if __name__ == "__main__":

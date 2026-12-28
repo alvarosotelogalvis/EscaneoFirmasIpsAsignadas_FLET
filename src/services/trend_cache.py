@@ -9,8 +9,7 @@ En disco (cache/ de cada máquina, no es información compartida) y en memoria p
 archivos grandes:
 - reglas: cache/rules_<cliente>.json, el mismo caché del paso 1 del Gestor de Firmas ({ID: regla});
 - equipos: cache/trend/computers_<cliente>.json (lista, con computerStatus e intrusionPrevention);
-- grupos: cache/trend/groups_<cliente>.json (lista completa; el Gestor usa su propio
-  groups_<cliente>.json, que solo trae {ID: nombre}).
+- grupos: cache/trend/groups_<cliente>.json (lista completa), el mismo del Gestor de Firmas.
 La hora de los datos es la de modificación del archivo.
 """
 
@@ -24,7 +23,7 @@ from pathlib import Path
 from src.config import Client
 from src.services.data_freshness import is_today, today_file_time
 from src.services.trendmicro_api import TrendMicroClient
-from src.utils.paths import cache_dir, rules_cache_file
+from src.utils.paths import cache_dir, groups_cache_file, rules_cache_file
 
 COMPUTERS = "computers"
 RULES = "rules"
@@ -45,6 +44,8 @@ def _safe(name: str) -> str:
 def _path(client_name: str, kind: str) -> Path:
     if kind == RULES:
         return rules_cache_file(client_name)
+    if kind == GROUPS:
+        return groups_cache_file(client_name)
     folder = cache_dir() / "trend"
     folder.mkdir(parents=True, exist_ok=True)
     return folder / f"{kind}_{_safe(client_name)}.json"

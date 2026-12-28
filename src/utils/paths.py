@@ -53,7 +53,9 @@ def rules_cache_file(client_name: str) -> Path:
 
 def groups_cache_file(client_name: str) -> Path:
     safe_name = "".join(c if c.isalnum() else "_" for c in client_name)
-    return cache_dir() / f"groups_{safe_name}.json"
+    folder = cache_dir() / "trend"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder / f"groups_{safe_name}.json"
 
 
 def recommendations_cache_file(client_name: str) -> Path:

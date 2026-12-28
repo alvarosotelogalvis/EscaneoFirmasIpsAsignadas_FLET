@@ -20,6 +20,7 @@ Reescritura de la app original en Tkinter (`EscaneoFirmasIPSAsignadas`), con:
 EscaneoFirmasIpsAsignadas_FLET/
 ├── main.py                     # Punto de entrada (ft.app)
 ├── build.py                    # Empaquetado a .exe (flet pack)
+├── CHANGELOG.md                # Cambios de cada versión de la app
 ├── requirements.txt
 ├── config/
 │   ├── clients.example.json    # Plantilla de ejemplo (sí se versiona)
@@ -32,6 +33,7 @@ EscaneoFirmasIpsAsignadas_FLET/
 ├── output/                     # Reportes .xlsx generados + informe_mensual/*.html (generado)
 └── src/
     ├── app.py                  # Controlador principal: arma la UI y conecta acciones
+    ├── version.py              # Versión de la app (único lugar donde se cambia)
     ├── config.py                # Carga/guarda clientes (Client, ClientStore)
     ├── auth_config.py            # Carga config/auth_config.json (AuthConfig)
     ├── theme.py                 # Paleta y tema visual
@@ -78,8 +80,10 @@ python main.py
    (paginado automático). Los reportes siempre usan datos de Trend Micro **del día**: si las
    reglas o los grupos en caché son de otro día, los pasos 3 y 4 los descargan solos; si son de
    hoy, preguntan si usarlos o consultarlos de nuevo. Esto aplica en toda la app.
-4. **2. Actualizar grupos / filiales** (opcional): descarga los grupos de cómputo para que el
-   reporte final incluya el nombre de la filial, no solo el `groupID` numérico.
+4. **2. Actualizar grupos / filiales** (opcional): exporta los grupos de cómputo a Excel. Los
+   pasos 3 y 4 los descargan solos si no hay de hoy. En el reporte de firmas, la columna `groupID`
+   muestra la filial (BANCOLOMBIA, BAM o BAES; en otros clientes, el nombre del grupo raíz; "Sin
+   grupo" si el equipo no está en ninguno) y "Grupo (Filial)" el grupo del equipo.
 5. **3. Generar reporte de firmas**: descarga los equipos y cruza cada uno con sus reglas
    asignadas, generando `output/ReporteFirmasIPs_<fecha>_<hora>.xlsx`.
 
@@ -350,6 +354,18 @@ empaquetar; así no se lleva otras cosas guardadas en `dist/`. Para distribuirlo
 Nota: un `.exe` de PyInstaller sin firmar a veces dispara falsos positivos de antivirus/EDR
 corporativo. Pruébalo primero en la máquina de un compañero antes de repartirlo a todos.
 
+### Versión de la app
+
+El número está solo en `src/version.py` (`MAYOR.MENOR.PARCHE`) y se ve en **Ayuda > Acerca de**, en
+las propiedades del `.exe` y en el `LEEME.txt`. En cada entrega:
+
+1. Cambia `APP_VERSION`: mayor si obliga a todos a actualizar, menor si hay funciones nuevas,
+   parche si solo son correcciones.
+2. Agrega la entrada en `CHANGELOG.md`.
+3. Corre `python preparar_distribucion.py --build`. Sin `--build`, el script se detiene si el
+   `.exe` es de otra versión.
+4. Tras el commit, etiqueta la entrega: `git tag -a v2.1.0 -m "Versión 2.1.0"`.
+
 ### Distribuir a un compañero (primer arranque por máquina)
 
 `config/clients.json` y `config/auth_config.json` se guardan en texto plano (ver
@@ -357,10 +373,11 @@ corporativo. Pruébalo primero en la máquina de un compañero antes de repartir
 cuenta de Windows que le impida a otra persona abrirlos en la suya:
 
 1. Entrégale la carpeta que arma `python preparar_distribucion.py` (por defecto en
-   `<OneDrive>\Apps\GestorFirmasIPS`; `--build` recompila antes): `GestorFirmasIPS.exe` + las
+   `<OneDrive>\Apps\AppGestorFirmasIPS\AppV<versión>`; `--build` recompila antes): `GestorFirmasIPS.exe` + las
    DLLs de `_internal/` + `assets/` + `config/` + un `LEEME.txt`. Si la compartes en OneDrive,
-   hazlo solo con personas específicas y permiso "Puede ver"; volver a correr el script reemplaza
-   el contenido sin perder esos permisos. Cada persona la copia a su disco (fuera de OneDrive) y
+   hazlo solo con personas específicas y permiso "Puede ver"; comparte la raíz
+   `AppGestorFirmasIPS` (la que abre "Acerca de"). Cada versión queda en su subcarpeta y el script
+   no toca las de otras versiones. Cada persona la copia a su disco (fuera de OneDrive) y
    la ejecuta desde ahí.
 2. Antes de correr el script, agrega el correo de esa persona en **Gestionar autenticación**: el
    `config/auth_config.json` y el `config/clients.json` que viajan en la carpeta son copias de los

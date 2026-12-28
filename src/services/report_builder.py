@@ -11,6 +11,15 @@ COMPUTERS_REPORT_HEADERS = [
     "Severity", "Rule Mode", "Type", "CVSSScore", "CVE",
 ]
 
+# Nombre corto de la filial según su grupo raíz en la consola (sin distinguir mayúsculas). Una raíz
+# que no esté aquí (otros clientes) se muestra con su propio nombre.
+FILIAL_BY_ROOT_GROUP = {
+    "bancolombia": "BANCOLOMBIA",
+    "filial agromercantil": "BAM",
+    "filial bancoagricola": "BAES",
+}
+NO_GROUP = "Sin grupo"
+
 GROUPS_REPORT_HEADERS = ["ID", "name", "description", "type", "parentGroupID"]
 
 RECOMMENDATIONS_REPORT_HEADERS = [
@@ -19,6 +28,27 @@ RECOMMENDATIONS_REPORT_HEADERS = [
     "Recommended_RuleIDs", "Recommended_RuleIdent",
     "Unassigned_RuleIDs", "Unassigned_RuleIdent",
 ]
+
+
+def _group_name(groups: dict, group_id) -> str:
+    return (groups.get(group_id) or {}).get("name", "")
+
+
+def filial_name(groups: dict, group_id):
+    """Filial de un grupo: sube por parentGroupID hasta el grupo raíz. `groups` es {ID: grupo}.
+    Los equipos en la raíz de la consola (groupID 0) no tienen filial; si el grupo no está en
+    `groups`, devuelve el ID tal cual."""
+    if not group_id:
+        return NO_GROUP
+    root, current, seen = None, group_id, set()
+    while current in groups and current not in seen:
+        seen.add(current)
+        root = groups[current]
+        current = root.get("parentGroupID")
+    if root is None:
+        return group_id
+    name = root.get("name", "")
+    return FILIAL_BY_ROOT_GROUP.get(name.strip().casefold(), name)
 
 
 def _rule_row(rule: dict) -> list:
@@ -41,7 +71,8 @@ def _rule_row(rule: dict) -> list:
 def build_signatures_report(computers: list, rules: dict, output_path, groups: dict | None = None) -> dict:
     """Cruza computers con sus reglas IPS asignadas y genera el Excel final.
 
-    `groups` es opcional: diccionario {group_id: group_name} para resolver el nombre de la filial.
+    `groups` es {group_id: grupo}: la columna "groupID" muestra la filial (grupo raíz) y
+    "Grupo (Filial)" el nombre del grupo del equipo.
     Devuelve estadísticas del reporte generado (equipos, filas, equipos sin reglas).
     """
     groups = groups or {}
@@ -60,8 +91,8 @@ def build_signatures_report(computers: list, rules: dict, output_path, groups: d
             computer.get("hostName", ""),
             computer.get("lastIPUsed", ""),
             computer.get("platform", ""),
-            group_id,
-            groups.get(group_id, ""),
+            filial_name(groups, group_id),
+            _group_name(groups, group_id),
             computer.get("agentVersion", ""),
             computer.get("computerStatus", {}).get("agentStatus", ""),
             ", ".join(computer.get("computerStatus", {}).get("agentStatusMessages", [])),
@@ -113,7 +144,7 @@ def build_recommendations_report(rows: list, output_path, groups: dict | None = 
     """Exporta a Excel las reglas IPS recomendadas para asignar/desasignar por equipo.
 
     `rows` viene de `scan_recommendations` (una fila por equipo ya resuelta contra el
-    catálogo de reglas). `groups` es opcional: {group_id: group_name} para la filial.
+    catálogo de reglas). `groups` es {group_id: grupo}, para el nombre del grupo.
     """
     groups = groups or {}
     wb = openpyxl.Workbook()
@@ -129,7 +160,7 @@ def build_recommendations_report(rows: list, output_path, groups: dict | None = 
             row.get("Last IP Used", ""),
             row.get("Platform", ""),
             group_id,
-            groups.get(group_id, ""),
+            _group_name(groups, group_id),
             row.get("Agent Version", ""),
             row.get("Agent Status", ""),
             row.get("Agent Status Messages", ""),
