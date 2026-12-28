@@ -15,7 +15,6 @@ import asyncio
 import os
 import threading
 import time
-import webbrowser
 from pathlib import Path
 
 import flet as ft
@@ -23,7 +22,7 @@ import requests
 
 from src import theme
 from src.config import Client, ClientStore
-from src.services import trend_cache
+from src.services import app_store, trend_cache
 from src.services import vuln_assigner as va
 from src.services import vuln_history
 from src.services.report_builder import build_vuln_results_report, timestamped_filename
@@ -226,7 +225,22 @@ class VulnManagementView:
         except (ValueError, OSError) as ex:
             self._notify("Histórico no disponible", str(ex))
             return
-        open_vuln_history_dialog(self.page, client.name, data, webbrowser.open)
+        open_vuln_history_dialog(self.page, client.name, data, lambda path: self.page.run_task(self._open_history_file, path))
+
+    async def _open_history_file(self, path: str) -> None:
+        """Descarga un archivo del histórico y lo abre: la carpeta compartida no es accesible para los
+        usuarios, solo para la app."""
+        local = vuln_output_dir() / "historico" / path.rsplit("/", 1)[-1]
+        try:
+            if not local.exists():
+                content = await asyncio.to_thread(app_store.download, path)
+                local.parent.mkdir(exist_ok=True)
+                local.write_bytes(content)
+        except (ValueError, OSError) as ex:
+            self._notify("No se pudo abrir el archivo", str(ex))
+            return
+        self.log_panel.log(f"Archivo del histórico descargado: {local.name}", "success", file=local)
+        self.log_panel.open_path(local)
 
     def refresh_clients(self) -> None:
         self.client_dropdown.options = self._client_options()
@@ -693,7 +707,7 @@ class VulnManagementView:
         except Exception as ex:  # noqa: BLE001
             self._handle_error(ex, "Verificación")
             return
-        self.status_text.value = "Guardando la verificación en el histórico de Vuln. Management (SharePoint)..."
+        self.status_text.value = "Guardando la verificación en el histórico de Vuln. Management..."
         self.page.update()
         try:
             await asyncio.to_thread(
@@ -803,7 +817,7 @@ class VulnManagementView:
     async def _execute_assignment_async(self, api: TrendMicroClient, client: Client, plan: va.Plan) -> None:
         total = len(plan.pending)
         # Toda asignación queda registrada (CSV, usuario y fecha) antes de cambiar nada en la consola.
-        self._set_busy(True, "Guardando el CSV en el histórico de Vuln. Management (SharePoint)...")
+        self._set_busy(True, "Guardando el CSV en el histórico de Vuln. Management...")
         try:
             run_id = await asyncio.to_thread(
                 vuln_history.start_run, client.name, self.user_email, self.csv_path, len(plan.results)
@@ -814,7 +828,7 @@ class VulnManagementView:
             self._notify(
                 "Asignación no iniciada",
                 f"{ex}\n\nCada asignación debe quedar registrada en el histórico compartido, así que no se cambió "
-                "nada en la consola. Revisa la conexión con SharePoint e inténtalo de nuevo.",
+                "nada en la consola. Revisa la conexión e inténtalo de nuevo.",
             )
             return
         self.log_panel.log("Asignación registrada en el histórico de Vuln. Management (copia del CSV guardada).", "info")
@@ -865,7 +879,7 @@ class VulnManagementView:
             else vuln_history.CANCELLED if outcome.cancelled
             else vuln_history.FINISHED
         )
-        self.status_text.value = "Guardando el resultado en el histórico de Vuln. Management (SharePoint)..."
+        self.status_text.value = "Guardando el resultado en el histórico de Vuln. Management..."
         self.page.update()
         try:
             await asyncio.to_thread(vuln_history.finish_run, client.name, run_id, state, plan.results, excel_path)

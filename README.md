@@ -103,8 +103,8 @@ plantilla HTML (`assets/informe_mensual/plantillas/`) y se abre en el navegador;
    archivo si lo modificaste. La primera lectura tarda alrededor de medio minuto; mientras el
    archivo no cambie, las siguientes salen del caché (`cache/informe_mensual/checklist_*.pkl`) en
    un segundo. Ninguna vista se genera sin el checklist del cliente elegido.
-2. **Histórico de KPIs compartido**: está en la misma carpeta de SharePoint
-   (`...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`) y se lee y
+2. **Histórico de KPIs compartido**: está en la carpeta de datos compartidos
+   (`informe_mensual/historial_kpis.json`, ver [Datos compartidos](#datos-compartidos)) y se lee y
    escribe directo allí, así que todos los compañeros que generan el informe usan los mismos datos
    (si dos guardan a la vez, ninguno pisa al otro). Va separado por
    cliente: generar el informe de un cliente nunca cambia los meses de otro. Se crea solo la
@@ -165,19 +165,20 @@ quedó sin procesar, un `Pendientes_<cliente>_<fecha>.csv` en el mismo formato p
 cargarlo. Si una asignación se corta, basta con procesar de nuevo el mismo archivo: lo ya
 asignado sale como "Ya asignada" y no se reenvía.
 
-**Histórico de asignaciones y verificaciones** (compartido en SharePoint, por cliente): cada vez
+**Histórico de asignaciones y verificaciones** (compartido por el equipo, por cliente): cada vez
 que se confirma "Asignar", se guarda una copia del CSV con la fecha, la hora y el usuario en
-`...\data\historico\vuln_management\csv\<cliente>\<AAAA-MM>\`, y la ejecución queda en
+`...\vuln_management\csv\<cliente>\<AAAA-MM>\`, y la ejecución queda en
 `historial_vuln_management.json`. Al terminar se guardan sus resultados y se sube el Excel con el
 estado de cada fila (Asignada, Ya asignada, Error, No procesada, no encontrada) a
 `...\vuln_management\resultados\<cliente>\<AAAA-MM>\`. "Verificar" también queda registrado
 (usuario, fecha, conteos y su Excel fila por fila). Por mes se acumulan las reglas asignadas, los
 equipos impactados, las reglas distintas, las vulnerabilidades cubiertas, el desglose por filial y
-los fallos. Todo se guarda directo en SharePoint; si no se puede registrar el inicio (p. ej. sin
+los fallos. Todo se guarda en la carpeta de [datos compartidos](#datos-compartidos); si no se puede registrar el inicio (p. ej. sin
 conexión), la asignación no empieza. Las ejecuciones se conservan 180 días: después se borran con
 su CSV y su Excel, y quedan solo los totales del mes. Una asignación que sigue "En curso" tras
 24 h (la app se cerró a mitad) pasa a "Interrumpida". **Ver histórico** muestra todo esto para el
-cliente elegido, con enlaces al CSV y al Excel en SharePoint.
+cliente elegido, con enlaces que descargan y abren el CSV y el Excel
+(quedan en `output/vuln_management/historico/`).
 
 ## Autenticación
 
@@ -226,6 +227,22 @@ conexión con esa carpeta no se puede entrar.** Un cambio vale para todo el equi
 inicio de sesión de cada persona. Cada archivo guarda en `cambios` quién hizo qué (sin las keys), y
 el historial de versiones de OneDrive permite volver a una versión anterior.
 
+### Datos compartidos
+
+Los históricos están en el mismo OneDrive, en `Apps/BD_Apps`, donde cada app tiene su carpeta:
+
+```
+Apps/BD_Apps/AppGestorFirmasIPS/
+├── informe_mensual/historial_kpis.json
+└── vuln_management/
+    ├── historial_vuln_management.json
+    ├── csv/<cliente>/<AAAA-MM>/          copia del CSV de cada asignación
+    └── resultados/<cliente>/<AAAA-MM>/   Excel de cada asignación y verificación
+```
+
+No hace falta compartir la carpeta con nadie: la app lee, escribe y descarga con su credencial. El
+caché (`cache/`), los reportes (`output/`) y el checklist mensual siguen en cada equipo.
+
 ### Roles y clientes por usuario
 
 - **Administrador:** ve todos los clientes y puede usar **Gestionar autenticación** y **Gestionar
@@ -251,8 +268,8 @@ Es lo único secreto que queda en cada equipo. Parte de `config/auth_config.exam
 }
 ```
 
-Si la carpeta central cambia de lugar, se agregan `central_owner` (correo del dueño del OneDrive) y
-`central_folder` (ruta de la carpeta); no hace falta una versión nueva.
+Si las carpetas cambian de lugar, se agregan `central_owner` (correo del dueño del OneDrive),
+`central_folder` (configuración) y `data_folder` (datos compartidos); no hace falta una versión nueva.
 
 El `client_secret` vence periódicamente en Azure AD. Al rotarlo hay que cambiarlo **en cada equipo**,
 reemplazando el archivo o desde **Gestionar autenticación** (administradores).
@@ -266,8 +283,8 @@ Graph, por lo que se necesita una aplicación registrada en el tenant:
    **App registrations** → **New registration**, crea la app (nombre libre, ej.
    "Gestor Firmas IPS - OTP").
 2. En **API permissions**, agrega **Microsoft Graph** → **Application permissions** →
-   `Mail.Send` (código OTP) y `Sites.ReadWrite.All` (históricos compartidos en
-   SharePoint), y pide/otorga el **consentimiento de administrador** (Grant admin consent).
+   `Mail.Send` (código OTP) y `Sites.ReadWrite.All` (configuración central e
+   históricos), y pide/otorga el **consentimiento de administrador** (Grant admin consent).
 3. En **Certificates & secrets**, crea un **client secret** y copia su valor (solo se muestra una
    vez) en `client_secret`.
 4. Copia el **Application (client) ID** en `client_id` y el **Directory (tenant) ID** en

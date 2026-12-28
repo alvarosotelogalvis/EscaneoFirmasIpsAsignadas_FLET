@@ -33,8 +33,8 @@ varios problemas:
 - El mes de un registro es siempre el de **fecha_fin** del periodo (el original guardaba por
   fecha de inicio pero leía por fecha de fin).
 
-**Histórico compartido**: el archivo se lee y escribe directo en SharePoint (`settings.HISTORY_PATH`,
-junto al histórico del portal) con src/services/shared_store.py, para que cualquier compañero que
+**Histórico compartido**: el archivo se lee y escribe en la carpeta compartida de la app
+(`settings.HISTORY_PATH`, con src/services/app_store.py), para que cualquier compañero que
 genere el informe lea y escriba los mismos datos: si no se puede leer se levanta
 `HistoryUnavailable` en vez de tratarlo como vacío, y cada escritura se aplica sobre la última
 versión (si otro guardó entretanto, se vuelve a leer). La primera vez que no existe se crea solo
@@ -46,9 +46,9 @@ import json
 from datetime import date, datetime
 from pathlib import Path
 
-from src.services import sharepoint
+from src.services import app_store, shared_store
 from src.services.monthly.settings import HISTORY_PATH, LEGACY_HISTORY_PATH
-from src.services.shared_store import SharedFileUnavailable, client_key, read_json, update_json
+from src.services.shared_store import SharedFileUnavailable, client_key
 from src.utils.paths import kpi_history_file as local_history_file
 
 _META_KEYS = {"fecha_inicio", "fecha_fin", "fecha_generacion"}
@@ -67,7 +67,7 @@ def month_key(day: date) -> str:
 
 def location() -> str:
     """Dónde vive el histórico, para mostrarlo en la UI."""
-    return sharepoint.label(HISTORY_PATH)
+    return app_store.label(HISTORY_PATH)
 
 
 def _validate(data) -> dict:
@@ -140,11 +140,11 @@ def _merge_legacy(history: dict, legacy: dict) -> int:
 def ensure() -> bool:
     """Crea el histórico compartido si aún no existe (con el local anterior de la app y el del
     portal). Devuelve True si lo creó."""
-    if sharepoint.client().item(HISTORY_PATH) is not None:
+    if app_store.exists(HISTORY_PATH):
         return False
     local = local_history_file()
     initial = _validate(json.loads(local.read_text(encoding="utf-8"))) if local.exists() else {"version": VERSION, "clients": {}}
-    legacy = read_json(LEGACY_HISTORY_PATH, "el histórico del portal anterior")
+    legacy = shared_store.read_json(LEGACY_HISTORY_PATH, "el histórico del portal anterior")
     if legacy is not None:
         _merge_legacy(initial, legacy)  # solo agrega lo que falte: lo generado con la app gana
     created = []
@@ -155,15 +155,15 @@ def ensure() -> bool:
         created.append(True)
         return initial
 
-    update_json(HISTORY_PATH, _WHAT, mutate)
+    app_store.update_json(HISTORY_PATH, _WHAT, mutate)
     return bool(created)
 
 
 def _load() -> dict:
-    data = read_json(HISTORY_PATH, _WHAT)
+    data = app_store.read_json(HISTORY_PATH, _WHAT)
     if data is None:
         ensure()
-        data = read_json(HISTORY_PATH, _WHAT)
+        data = app_store.read_json(HISTORY_PATH, _WHAT)
     return _validate(data)
 
 
@@ -183,7 +183,7 @@ def record(kind: str, start: date, end: date, data: dict, *, client: str) -> Non
         _client_months(history, client, create=True).setdefault(month_key(end), {})[kind] = entry
         return history
 
-    update_json(HISTORY_PATH, _WHAT, mutate)
+    app_store.update_json(HISTORY_PATH, _WHAT, mutate)
 
 
 def correct(kind: str, month: str, data: dict, changes: list[str], *, client: str) -> None:
@@ -204,7 +204,7 @@ def correct(kind: str, month: str, data: dict, changes: list[str], *, client: st
         entry["fecha_edicion"] = datetime.now().isoformat(timespec="seconds")
         return history
 
-    update_json(HISTORY_PATH, _WHAT, mutate)
+    app_store.update_json(HISTORY_PATH, _WHAT, mutate)
 
 
 def get(month: str, kind: str, *, client: str) -> dict | None:
@@ -253,5 +253,5 @@ def import_legacy(path: str | Path) -> int:
         imported.append(_merge_legacy(history, legacy))
         return history if imported[0] else None
 
-    update_json(HISTORY_PATH, _WHAT, mutate)
+    app_store.update_json(HISTORY_PATH, _WHAT, mutate)
     return imported[0]

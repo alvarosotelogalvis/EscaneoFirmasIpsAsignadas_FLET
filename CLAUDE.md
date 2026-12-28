@@ -98,7 +98,7 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
 - `checklist_loader.py` — `load_checklist(path)` reads a **local checklist Excel chosen by the
   user, per client** (user's decision, 2026-12-07: several engineers use the app for different
   clients/processes, each with their own checklist, and nobody should have to upload it to
-  SharePoint every month; the checklist is the one exception to "shared data in SharePoint").
+  SharePoint every month; the checklist is the one exception to "shared data is centralized").
   openpyxl read-only (no pandas: pip can't reach PyPI through the corporate SSL proxy, and plain
   Python is enough for these aggregations). Data sheets (`DATA_SHEETS`, with a date column used by
   `Table.filter_dates`) and small free-form sheets (`RAW_SHEETS`, kept as raw rows); a file with
@@ -111,8 +111,8 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   otro…" (file picker, .xlsx/.xlsm). A loaded checklist belongs to one client
   (`checklist_client`); switching client drops it, and "Generar" stays disabled until the selected
   client's checklist is loaded.
-- `settings.py` — SharePoint paths (relative to the library) for the history: `HISTORY_DIR`,
-  `HISTORY_PATH`, `LEGACY_HISTORY_PATH`; `config/monthly_report.json` stores
+- `settings.py` — `HISTORY_PATH` (`app_store` path) and `LEGACY_HISTORY_PATH` (portal's file, team
+  library, read only); `config/monthly_report.json` stores
   `review_before_generate` and `checklist_files`.
 - `history.py` — KPI history **per client** (format v3: `clients.<client_key>.months.<YYYY-MM>.<kind>`,
   `client_key` = name casefolded, so "Bancolombia"/"BANCOLOMBIA" match),
@@ -121,14 +121,14 @@ only — not imported). Phase plan, progress and pending notes: `docs/INFORME_ME
   into `LEGACY_CLIENT` = Bancolombia, as is the portal's history (`import_legacy`); an older app
   build rejects v3 instead of overwriting it. Deliberately fixes the original's history bugs (unbounded append, reads not filtered by
   kind, inconsistent month key); `import_legacy` converts the old portal's `historial_kpis.json`.
-  - **Shared by the whole team:** the file lives in SharePoint, next to the portal's own history:
-    `settings.HISTORY_PATH` = `.../PYTHON_AutInformeMensualWSPBancolombia/data/historico/historial_kpis_app.json`.
+  - **Shared by the whole team:** the file lives in the app's shared folder (see "Shared data"):
+    `informe_mensual/historial_kpis.json`.
     The portal's file has another format and is never written.
   - **First use:** `ensure()` creates it by merging the old per-machine `cache/informe_mensual/historial_kpis.json`
     (wins) with the portal's history.
   - **Safety, since it's shared:** an unreadable or corrupt file raises `HistoryUnavailable` (a
     ValueError) instead of being treated as empty, so nobody overwrites the team's data. Writes go
-    through `shared_store.update_json` (optimistic concurrency, see "SharePoint" below).
+    through `app_store.update_json` (optimistic concurrency, see "Shared data" below).
 - `views/<vista>.py` — one builder per ported view (so far: `licencias.py`, `equipos.py`, `versiones_agentes.py`,
   `os_obsoletos.py`, `intentos_intrusion.py`, `top5_reglas.py`, `reglas_ips.py`, `top5_eventos.py`,
   `top_equipos.py`, `top_cves.py`;
@@ -190,8 +190,8 @@ detail + a `Pendientes_*.csv` in the same 5-column format with the rows worth re
 shows totals only, since files can be very large.
 
 **Vuln. Management history (`src/services/vuln_history.py`, user's decision):** every "Asignar" and
-every "Verificar" is recorded in a shared, per-client history in SharePoint, next to the KPI history:
-`<history folder>/vuln_management/historial_vuln_management.json` plus a copy of the CSV used at
+every "Verificar" is recorded in a shared, per-client history in the app's shared folder:
+`vuln_management/historial_vuln_management.json` plus a copy of the CSV used at
 `vuln_management/csv/<client>/<YYYY-MM>/<YYYYMMDD_HHMMSS>_<user>_<name>.csv`. `start_run` (on
 confirming, before sending anything) archives the CSV and logs the run "En curso" with the
 logged-in email (`AppController` passes `current_user_email`); if that fails the assignment does
@@ -201,17 +201,21 @@ assigned = distinct computer×rule pairs accepted, "Ya asignada" excluded; disti
 vulnerabilities; per filial; failures). `record_verification` logs each "Verificar" (type
 "Verificación", counts, its Excel uploaded the same way; no CSV copy, no monthly totals). The
 existence check on loading the CSV isn't recorded. Retention (user's decision): `purge_old`, on
-entering the module, deletes runs older than 180 days together with their CSV and Excel in
-SharePoint (monthly totals are kept) and marks runs still "En curso" after 24 h as "Interrumpida".
+entering the module, deletes runs older than 180 days together with their CSV and Excel
+(monthly totals are kept) and marks runs still "En curso" after 24 h as "Interrumpida".
 The Gestor de Firmas has no history, by design.
-Both shared histories use `src/services/shared_store.py`; "Ver histórico" in each module opens
-`src/ui/history_dialog.py` (the CSV and result links open SharePoint in the browser).
+Both shared histories use `src/services/app_store.py`; "Ver histórico" in each module opens
+`src/ui/history_dialog.py` (the CSV and result links download
+the file through the app to `output/vuln_management/historico/`: users have no access to the folder).
 
-**SharePoint (`src/services/sharepoint.py`, user's decision: shared information must be
-centralized):** everything shared by the team (KPI history, Vuln. Management history and its
-CSVs; the monthly checklist is **not** shared any more, it's a local file per user and client) is read and written **directly in SharePoint via Microsoft Graph**, never
-through a OneDrive-synced local copy. Site `interlan.sharepoint.com/sites/csa/seguridad/trendmicro`,
-library "Documentos", team folder `TEAM_FOLDER` = `Key_pass/AlvaroSotelo/PYTHON_AutInformeMensualWSPBancolombia`.
+**Shared data (`src/services/app_store.py` over `sharepoint.py`, user's decision, 3.0.0):** everything
+shared by the team (KPI history, Vuln. Management history and its files; **not** the monthly
+checklist, a local file per user and client) lives in the user's private OneDrive folder
+`Apps/BD_Apps/AppGestorFirmasIPS` (`AuthConfig.data_folder`; every app of the user gets its own folder
+in `BD_Apps`). It's read and written **directly via Microsoft Graph**, never through a OneDrive-synced
+local copy; `app_store` paths are relative to that folder. Up to 2.1.0 it was in the team library
+(site `interlan.sharepoint.com/sites/csa/seguridad/trendmicro`, `TEAM_FOLDER/data/historico`); copied on
+2026-12-28, originals left in place. Only the old portal's history is still read from there.
 Same App Registration credentials as the OTP mailer (`config/auth_config.json`), app permission
 `Sites.ReadWrite.All` (the app also has `Mail.Send`, `Sites.Read.All`, `Files.Read.All`,
 `User.Read.All`, `Sites.Selected`, `TeamsActivity.Send`). `shared_store.update_json(path, what,

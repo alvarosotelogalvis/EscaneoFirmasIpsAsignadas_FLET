@@ -15,6 +15,8 @@ actualizar, menor = funciones nuevas, parche = correcciones.
 - Queda registro de quién cambió cada usuario o cliente.
 
 ### Cambios
+- Los históricos de KPIs y de Vuln. Management pasan a la carpeta central `BD_Apps`.
+- "Ver histórico" descarga y abre el CSV o el Excel, sin pasar por el navegador.
 - La app ya no guarda API keys en el equipo y borra las que dejó la versión anterior.
 - Para iniciar sesión hace falta conexión con la configuración central.
 - La carpeta de la app ya no incluye credenciales; en una instalación nueva las entrega el

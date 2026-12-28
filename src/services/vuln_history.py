@@ -1,8 +1,8 @@
-"""Histórico de Vuln. Management, en SharePoint (vía Microsoft Graph) y separado por cliente.
+"""Histórico de Vuln. Management, compartido por el equipo y separado por cliente.
 
-Vive junto al histórico de KPIs del informe mensual, en su propio directorio de la biblioteca:
+Vive en la carpeta compartida de la app (src/services/app_store.py):
 
-    <settings.HISTORY_DIR>/vuln_management/
+    vuln_management/
         historial_vuln_management.json
         csv/<cliente>/<AAAA-MM>/<AAAAMMDD_HHMMSS>_<usuario>_<nombre original>.csv
         resultados/<cliente>/<AAAA-MM>/<AAAAMMDD_HHMMSS>_<usuario>_<Excel de resultado>.xlsx
@@ -19,7 +19,7 @@ Se registran "Asignar" y "Verificar", cada uno con su Excel de resultado (estado
   a los totales del mes (no cambia nada en la consola).
 
 Retención (`purge_old`): las ejecuciones con más de `RETENTION_DAYS` días se borran del histórico
-junto con sus archivos en SharePoint; los totales del mes se conservan. Las que siguen "En curso"
+junto con sus archivos; los totales del mes se conservan. Las que siguen "En curso"
 tras `STALE_RUNNING_HOURS` (la app se cerró a mitad) se marcan "Interrumpida".
 
 Formato del JSON:
@@ -29,10 +29,10 @@ Formato del JSON:
                                "equipos": [...], "reglas": [...], "vulnerabilidades": [...],
                                "por_filial": {"BAM": 80, ...}}},
         "runs": [{"id": ..., "tipo": "Asignación" | "Verificación", "fecha": ..., "usuario": ...,
-                  "csv_original": ..., "csv": <ruta en la biblioteca>, "csv_url": <enlace web>,
+                  "csv_original": ..., "csv": <ruta de app_store>,
                   "filas": ..., "estado": ..., "asignadas": ..., "ya_asignadas": ..., "no_asignadas": ...,
                   "errores": ..., "no_procesadas": ..., "no_encontradas": ...,
-                  "excel": <nombre>, "excel_ruta": <ruta en la biblioteca>, "excel_url": <enlace web>}]}}}
+                  "excel": <nombre>, "excel_ruta": <ruta de app_store>}]}}}
 
 En "Asignación", `asignadas` y `errores` cuentan pares equipo×regla distintos; en "Verificación",
 filas del CSV (como su Excel). Las verificaciones no llevan copia del CSV: su Excel ya trae cada fila.
@@ -42,16 +42,16 @@ import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from src.services import sharepoint
+from src.services import app_store
 from src.services import vuln_assigner as va
-from src.services.monthly.settings import HISTORY_DIR
-from src.services.shared_store import SharedFileUnavailable, client_key, read_json, update_json
+from src.services.app_store import read_json, update_json
+from src.services.shared_store import SharedFileUnavailable, client_key
 
 RETENTION_DAYS = 180
 STALE_RUNNING_HOURS = 24
 MAX_NAME_CHARS = 50  # del nombre original en las copias
 VERSION = 1
-BASE_DIR = f"{HISTORY_DIR}/vuln_management"
+BASE_DIR = "vuln_management"
 HISTORY_PATH = f"{BASE_DIR}/historial_vuln_management.json"
 CSV_DIR = f"{BASE_DIR}/csv"
 RESULTS_DIR = f"{BASE_DIR}/resultados"
@@ -70,7 +70,7 @@ INTERRUPTED = "Interrumpida"
 
 
 def location() -> str:
-    return sharepoint.label(BASE_DIR)
+    return app_store.label(BASE_DIR)
 
 
 def _safe(text: str) -> str:
@@ -81,7 +81,7 @@ def _validated(data) -> dict:
     if data is None:
         return {"version": VERSION, "clients": {}}
     if not isinstance(data, dict) or not isinstance(data.get("clients"), dict):
-        raise SharedFileUnavailable(f"{_WHAT.capitalize()} ({sharepoint.label(HISTORY_PATH)}) no tiene el formato esperado.")
+        raise SharedFileUnavailable(f"{_WHAT.capitalize()} ({app_store.label(HISTORY_PATH)}) no tiene el formato esperado.")
     return data
 
 
@@ -93,9 +93,8 @@ def _new_run_id(now: datetime, user_email: str) -> str:
     return f"{now:%Y%m%d_%H%M%S}_{_safe(user_email.split('@')[0])[:30]}"
 
 
-def _upload_copy(base_dir: str, client_name: str, run_id: str, path: Path) -> tuple[str, str]:
-    """Sube una copia de `path` a la carpeta del cliente y del mes de la ejecución. Devuelve
-    (ruta en la biblioteca, enlace web)."""
+def _upload_copy(base_dir: str, client_name: str, run_id: str, path: Path) -> str:
+    """Sube una copia de `path` a la carpeta del cliente y del mes de la ejecución. Devuelve su ruta."""
     remote = (
         f"{base_dir}/{_safe(client_key(client_name))[:40]}/{run_id[:4]}-{run_id[4:6]}/"
         f"{run_id}_{_safe(path.stem)[:MAX_NAME_CHARS]}{path.suffix}"
@@ -104,8 +103,8 @@ def _upload_copy(base_dir: str, client_name: str, run_id: str, path: Path) -> tu
         content = path.read_bytes()
     except OSError as ex:
         raise SharedFileUnavailable(f"No se pudo leer {path.name} para guardarlo en el histórico: {ex}") from ex
-    uploaded = sharepoint.client().upload(remote, content, create_only=True)
-    return remote, uploaded.get("webUrl", "")
+    app_store.upload_new(remote, content)
+    return remote
 
 
 def _counts(results: list) -> dict:
@@ -125,7 +124,7 @@ def start_run(client_name: str, user_email: str, csv_path: str | Path, rows: int
     now = datetime.now()
     run_id = _new_run_id(now, user_email)
     original = Path(csv_path)
-    remote, url = _upload_copy(CSV_DIR, client_name, run_id, original)
+    remote = _upload_copy(CSV_DIR, client_name, run_id, original)
     run = {
         "id": run_id,
         "tipo": ASSIGNMENT,
@@ -134,7 +133,6 @@ def start_run(client_name: str, user_email: str, csv_path: str | Path, rows: int
         "cliente": client_name,
         "csv_original": original.name,
         "csv": remote,
-        "csv_url": url,
         "filas": rows,
         "estado": RUNNING,
     }
@@ -172,7 +170,7 @@ def finish_run(client_name: str, run_id: str, state: str, results: list, excel_p
         excel_path = Path(excel_path)
         excel["excel"] = excel_path.name
         try:
-            excel["excel_ruta"], excel["excel_url"] = _upload_copy(RESULTS_DIR, client_name, run_id, excel_path)
+            excel["excel_ruta"] = _upload_copy(RESULTS_DIR, client_name, run_id, excel_path)
         except (ValueError, OSError) as ex:
             upload_error = ex
 
@@ -220,7 +218,7 @@ def record_verification(client_name: str, user_email: str, csv_name: str, result
     now = datetime.now()
     run_id = _new_run_id(now, user_email)
     excel_path = Path(excel_path)
-    remote, url = _upload_copy(RESULTS_DIR, client_name, run_id, excel_path)
+    remote = _upload_copy(RESULTS_DIR, client_name, run_id, excel_path)
     run = {
         "id": run_id,
         "tipo": VERIFICATION,
@@ -235,7 +233,6 @@ def record_verification(client_name: str, user_email: str, csv_name: str, result
         **_counts(results),
         "excel": excel_path.name,
         "excel_ruta": remote,
-        "excel_url": url,
     }
 
     def mutate(data):
@@ -247,7 +244,7 @@ def record_verification(client_name: str, user_email: str, csv_name: str, result
 
 
 def purge_old(now: datetime | None = None) -> tuple[int, int]:
-    """Borra las ejecuciones con más de RETENTION_DAYS días (y sus CSV y Excel en SharePoint) y marca
+    """Borra las ejecuciones con más de RETENTION_DAYS días (y sus CSV y Excel) y marca
     "Interrumpida" las que siguen "En curso" tras STALE_RUNNING_HOURS. Devuelve (borradas, interrumpidas)."""
     now = now or datetime.now()
     data = read_json(HISTORY_PATH, _WHAT)
@@ -266,16 +263,15 @@ def purge_old(now: datetime | None = None) -> tuple[int, int]:
     if not expired and not interrupted:
         return 0, 0
 
-    sp = sharepoint.client()
     folders = set()
     for _, run in expired:
         for path in (run.get("csv"), run.get("excel_ruta")):
             if path:
-                sp.delete(path)
+                app_store.delete(path)
                 folders.add(path.rsplit("/", 1)[0])
     for folder in folders:  # la carpeta del mes, si quedó vacía
-        if not sp.children(folder):
-            sp.delete(folder)
+        if app_store.is_empty(folder):
+            app_store.delete(folder)
     expired_ids = {(key, run["id"]) for key, run in expired}
 
     def mutate(current):

@@ -1,14 +1,14 @@
-"""Acceso directo a la biblioteca de SharePoint del equipo vía Microsoft Graph.
+"""Acceso a archivos de SharePoint y OneDrive vía Microsoft Graph.
 
-Toda la información compartida (checklist del informe mensual, histórico de KPIs, histórico de Vuln.
-Management y sus CSV) se lee y escribe aquí, nunca en una copia local sincronizada: así queda
-centralizada aunque OneDrive no esté sincronizado en la máquina de quien usa la app.
+Toda la información compartida (configuración central, histórico de KPIs, histórico de Vuln.
+Management y sus archivos) se lee y escribe así, nunca en una copia local sincronizada. Hoy vive en el
+OneDrive de administración (parámetro `owner`; ver central_config.py y app_store.py). De la biblioteca
+del equipo solo se lee el histórico del portal anterior.
 
 Usa las mismas credenciales del App Registration que envía el OTP (config/auth_config.json, flujo
 client credentials). La app tiene permiso de aplicación `Sites.ReadWrite.All` sobre Graph.
 
-Las rutas son relativas a la raíz de la biblioteca "Documentos" del sitio `SITE`
-(p. ej. "Key_pass/AlvaroSotelo/.../historial_kpis_app.json").
+Sin `owner`, las rutas son relativas a la raíz de la biblioteca "Documentos" del sitio `SITE`.
 
 Concurrencia: `upload(..., if_match=eTag)` solo escribe si nadie cambió el archivo desde que se
 leyó (si no, `ConcurrencyConflict`), y `create_only=True` solo si aún no existe. Con eso
@@ -30,7 +30,7 @@ GRAPH_SCOPE = ["https://graph.microsoft.com/.default"]
 # Sitio "Linea TrendMicro" (https://interlan.sharepoint.com/sites/csa/seguridad/trendmicro).
 SITE = "interlan.sharepoint.com:/sites/csa/seguridad/trendmicro"
 SITE_LABEL = "SharePoint · Linea TrendMicro › Documentos"
-# Carpeta del equipo con el checklist y los históricos (la del portal original).
+# Carpeta del portal original del informe mensual.
 TEAM_FOLDER = "Key_pass/AlvaroSotelo/PYTHON_AutInformeMensualWSPBancolombia"
 
 TIMEOUT = (15, 300)
@@ -118,7 +118,7 @@ class SharePoint:
         return f"{self._drive()}/root:/{quote(path.strip('/'), safe='/')}"
 
     # ------------------------------------------------------------ operaciones
-    # Con `owner`, item/download/upload trabajan sobre el OneDrive de esa persona en vez de la
+    # Con `owner`, item/download/upload/delete trabajan sobre el OneDrive de esa persona en vez de la
     # biblioteca del equipo.
 
     def item(self, path: str, owner: str | None = None) -> dict | None:
@@ -174,9 +174,9 @@ class SharePoint:
             raise ConcurrencyConflict(f"Otro usuario modificó {label(path, owner)} al mismo tiempo.")
         return response.json()
 
-    def delete(self, path: str) -> None:
+    def delete(self, path: str, owner: str | None = None) -> None:
         """Borra el archivo o carpeta (no falla si ya no existe)."""
-        self._request("DELETE", self._item_url(path), ok=(204,), allow=(404,))
+        self._request("DELETE", self._item_url(path, owner), ok=(204,), allow=(404,))
 
     def children(self, path: str) -> list[dict]:
         response = self._request("GET", self._item_url(path) + ":/children", allow=(404,))

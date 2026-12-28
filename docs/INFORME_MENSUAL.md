@@ -38,8 +38,7 @@ Cómo funciona el módulo (carga del checklist, histórico, plantillas): ver la 
 - Cada vista nueva se hace revisable desde el inicio: `prepare`/`render`, registrada en `catalog.py`
   con `_ported`.
 - **Probar sin tocar el histórico compartido.** En los scripts de prueba, redirigir
-  `history.HISTORY_PATH` (y `vuln_history.HISTORY_PATH` / `CSV_DIR`) a una subcarpeta de prueba en
-  SharePoint (p. ej. `data/historico/_prueba_app`) y borrarla al terminar. Si no, se escribe en el
+  `AuthConfig.load` a una credencial con otro `data_folder` (p. ej. `Apps/BD_Apps/_prueba_app`) y borrarla al terminar. Si no, se escribe en el
   archivo real (pasó una vez y se limpió).
 - Para revisar el HTML: Edge sin ventana (`msedge --headless=new --screenshot=...`). Las plantillas
   originales suelen tener detalles de CSS que hay que corregir.
@@ -77,7 +76,8 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
   cada vista genera un HTML en `output/informe_mensual/` y lo abre en el navegador. Más adelante se
   pueden rehacer nativas en Flet las que se quieran ver dentro de la app.
 - **Históricos directo en SharePoint vía Graph** (decisión del usuario, 2026-10-03: la
-  información compartida debe estar centralizada). La app ya tenía `Sites.ReadWrite.All` en Azure.
+  información compartida debe estar centralizada). Desde la 3.0.0 están en el OneDrive de administración,
+  `Apps/BD_Apps/AppGestorFirmasIPS` (`src/services/app_store.py`). La app ya tenía `Sites.ReadWrite.All` en Azure.
 - **Checklist local, elegido por cliente** (decisión del usuario, 2026-12-07; reemplaza la lectura
   desde SharePoint): varios ingenieros usan la app con clientes y procesos distintos, cada uno con
   su checklist, y nadie debe tener que subirlo cada mes. Al elegir el cliente se ofrece el último
@@ -89,8 +89,8 @@ Con eso aparece en la UI con el botón "Generar" y el ícono ✎.
 - **Histórico de KPIs corregido**: un registro por mes y tipo, mes = mes de la fecha de fin.
 - **Histórico compartido en SharePoint** (decisión del usuario: cualquier compañero puede generar el
   informe):
-  - Vive en `...\PYTHON_AutInformeMensualWSPBancolombia\data\historico\historial_kpis_app.json`, junto
-    al del portal, que no se modifica.
+  - Vive en `BD_Apps/AppGestorFirmasIPS/informe_mensual/historial_kpis.json`. El del portal sigue en la
+    biblioteca del equipo y no se modifica.
   - Se crea solo la primera vez que alguien entra al módulo: fusiona el histórico local que tenía la
     app (cache/) con el del portal.
   - Si SharePoint no responde o el archivo no se puede leer, la app avisa y no genera vistas que

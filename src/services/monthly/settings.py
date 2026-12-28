@@ -1,9 +1,8 @@
-"""Ubicaciones del informe mensual en SharePoint y preferencias locales del módulo
+"""Ubicación del histórico del informe mensual y preferencias locales del módulo
 (config/monthly_report.json).
 
-El histórico se lee y escribe siempre en SharePoint vía Microsoft Graph (src/services/sharepoint.py),
-nunca en una copia local: la información compartida debe estar centralizada. Las rutas son relativas
-a la biblioteca "Documentos" del sitio Linea TrendMicro.
+El histórico se lee y escribe siempre en la carpeta compartida de la app (src/services/app_store.py),
+nunca en una copia local: la información compartida debe estar centralizada.
 
 El checklist, en cambio, es un Excel local que cada usuario elige por cliente (decisión del usuario);
 aquí solo se recuerda el último archivo elegido para cada cliente.
@@ -15,12 +14,10 @@ from dataclasses import asdict, dataclass, field
 from src.services.sharepoint import TEAM_FOLDER
 from src.utils.paths import monthly_settings_file
 
-# Histórico de KPIs compartido por todo el equipo, junto al histórico del portal original (que
-# tiene otro formato y no se modifica). Ver history.py. Vuln. Management guarda el suyo en
-# HISTORY_DIR/vuln_management (src/services/vuln_history.py).
-HISTORY_DIR = f"{TEAM_FOLDER}/data/historico"
-HISTORY_PATH = f"{HISTORY_DIR}/historial_kpis_app.json"
-LEGACY_HISTORY_PATH = f"{HISTORY_DIR}/historial_kpis.json"
+# Histórico de KPIs compartido por todo el equipo (ruta de app_store). Ver history.py.
+HISTORY_PATH = "informe_mensual/historial_kpis.json"
+# Histórico del portal original, en la biblioteca del equipo: tiene otro formato y solo se lee.
+LEGACY_HISTORY_PATH = f"{TEAM_FOLDER}/data/historico/historial_kpis.json"
 
 
 @dataclass

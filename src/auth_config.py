@@ -8,8 +8,8 @@ El archivo nunca se versiona en git ni se incluye en la carpeta de distribución
 Se guarda en texto plano para poder copiarlo entre máquinas. Si lo dejó cifrado con DPAPI una versión
 muy antigua de la app, se descifra una vez y se reescribe (src/utils/secure_storage.py).
 
-`central_owner` y `central_folder` son opcionales: permiten mover la carpeta central sin publicar una
-versión nueva de la app.
+`central_owner`, `central_folder` y `data_folder` son opcionales: permiten mover la configuración central
+y los datos compartidos (src/services/app_store.py) sin publicar una versión nueva de la app.
 """
 
 import json
@@ -20,6 +20,7 @@ from src.utils.paths import auth_config_file
 
 DEFAULT_CENTRAL_OWNER = "alvarosg@interlan.com.co"
 DEFAULT_CENTRAL_FOLDER = "Apps/ManagerApps"
+DEFAULT_DATA_FOLDER = "Apps/BD_Apps/AppGestorFirmasIPS"
 
 
 @dataclass
@@ -29,6 +30,7 @@ class AuthConfig:
     client_secret: str
     central_owner: str = DEFAULT_CENTRAL_OWNER
     central_folder: str = DEFAULT_CENTRAL_FOLDER
+    data_folder: str = DEFAULT_DATA_FOLDER
 
     @classmethod
     def load(cls) -> "AuthConfig | None":
@@ -57,6 +59,7 @@ class AuthConfig:
                 client_secret=data["client_secret"],
                 central_owner=data.get("central_owner") or DEFAULT_CENTRAL_OWNER,
                 central_folder=data.get("central_folder") or DEFAULT_CENTRAL_FOLDER,
+                data_folder=data.get("data_folder") or DEFAULT_DATA_FOLDER,
             )
         except (AttributeError, KeyError, TypeError):
             return None
@@ -72,4 +75,6 @@ class AuthConfig:
             del data["central_owner"]
         if self.central_folder == DEFAULT_CENTRAL_FOLDER:
             del data["central_folder"]
+        if self.data_folder == DEFAULT_DATA_FOLDER:
+            del data["data_folder"]
         auth_config_file().write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")

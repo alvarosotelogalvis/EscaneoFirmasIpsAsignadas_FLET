@@ -6,7 +6,7 @@ cliente.
 
 El checklist es un Excel local que el usuario elige para cada cliente (se recuerda el último por
 cliente y, al elegir el cliente, se pregunta si usar ese mismo u otro). Ninguna vista se genera sin
-un checklist cargado para el cliente elegido. El histórico de KPIs sigue en SharePoint.
+un checklist cargado para el cliente elegido. El histórico de KPIs es compartido por el equipo.
 
 Comparte el panel de Actividad con el resto de la app, pero lleva su propio estado de ocupado:
 así una carga del checklist en curso no bloquea el módulo de firmas, y viceversa.
@@ -51,7 +51,7 @@ class MonthlyReportView:
         self.checklist_client: str | None = None  # cliente (en minúsculas) para el que se cargó self.checklist
         self._busy = False
         self._history_checked = False
-        self._history_months: int | None = None  # del cliente elegido; se consulta en SharePoint aparte
+        self._history_months: int | None = None  # del cliente elegido; se consulta aparte, en la carpeta compartida
 
         # El checklist es un Excel local elegido por el usuario para cada cliente.
         self.checklist_location = ft.Text("", size=12, expand=True, selectable=True)
@@ -124,7 +124,7 @@ class MonthlyReportView:
             self.page,
             title="Datos de origen",
             icon=ft.Icons.TABLE_CHART_OUTLINED,
-            subtitle="Checklist del cliente (Excel en tu equipo) e histórico de KPIs de meses anteriores (en SharePoint).",
+            subtitle="Checklist del cliente (Excel en tu equipo) e histórico de KPIs de meses anteriores (compartido por el equipo).",
             content=ft.Column(
                 spacing=7,
                 controls=[
@@ -208,7 +208,7 @@ class MonthlyReportView:
         await self._refresh_history_count_async()
 
     async def _refresh_history_count_async(self) -> None:
-        """Meses en el histórico del cliente elegido (consulta SharePoint, fuera del hilo de la UI)."""
+        """Meses en el histórico del cliente elegido (consulta la carpeta compartida, fuera del hilo de la UI)."""
         client = self.selected_client_name
         count = None
         if client:

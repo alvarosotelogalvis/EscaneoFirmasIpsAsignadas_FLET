@@ -63,15 +63,15 @@ def _empty(text: str) -> ft.Control:
     return ft.Text(text, size=12, italic=True, color=theme.MUTED_LIGHT, selectable=True)
 
 
-def _link(label: str, url: str | None, tooltip: str, open_url) -> ft.Control:
-    if not url:
+def _link(label: str, path: str | None, tooltip: str, open_file) -> ft.Control:
+    if not path:
         return ft.Text("—", size=12)
-    return ft.TextButton(label, icon=ft.Icons.OPEN_IN_NEW, tooltip=tooltip, on_click=lambda e, u=url: open_url(u))
+    return ft.TextButton(label, icon=ft.Icons.OPEN_IN_NEW, tooltip=tooltip, on_click=lambda e: open_file(path))
 
 
-def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, open_url) -> None:
-    """`history`: vuln_history.client_history(). `open_url(url)` abre en el navegador los archivos
-    guardados en SharePoint (CSV usado y Excel de resultado)."""
+def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, open_file) -> None:
+    """`history`: vuln_history.client_history(). `open_file(ruta)` descarga y abre un archivo
+    del histórico (CSV usado o Excel de resultado)."""
     months = history.get("months", {})
     month_rows = [
         [
@@ -104,8 +104,8 @@ def open_vuln_history_dialog(page: ft.Page, client_name: str, history: dict, ope
             _fmt_int(run.get("no_procesadas")) if is_assignment else "—",
             _fmt_int(run.get("no_encontradas")) if "no_encontradas" in run else "—",
             run.get("estado", "—"),
-            _link("CSV", run.get("csv_url"), "Abre en SharePoint la copia del CSV usado.", open_url),
-            _link("Resultado", run.get("excel_url"), "Abre en SharePoint el Excel con el estado de cada fila.", open_url),
+            _link("CSV", run.get("csv"), "Descarga y abre la copia del CSV usado.", open_file),
+            _link("Resultado", run.get("excel_ruta"), "Descarga y abre el Excel con el estado de cada fila.", open_file),
         ])
 
     controls = _section(
