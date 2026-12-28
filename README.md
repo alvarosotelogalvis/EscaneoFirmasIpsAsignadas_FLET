@@ -335,9 +335,13 @@ ya trae `requirements.txt`; no son dependencias de la app en sí, solo del empaq
 instalan aparte:
 
 ```
-pip install pyinstaller pillow
+.venv\Scripts\activate
+pip install flet-cli==0.85.3 pyinstaller pillow
 python build.py
 ```
+
+`build.py` empaqueta siempre con el `.venv` del proyecto, aunque se ejecute con otro Python: así el
+`.exe` no incluye paquetes ajenos a la app.
 
 Genera `dist/app/GestorFirmasIPS/` (carpeta, modo "onedir" — usa `flet pack` / PyInstaller
 internamente; empaqueta también `msal` y `pywin32`, necesarios para el login y la migración

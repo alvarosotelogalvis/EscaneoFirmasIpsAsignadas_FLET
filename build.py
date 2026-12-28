@@ -24,10 +24,19 @@ def force_remove(path: Path) -> None:
     El proyecto y la carpeta de distribución viven en OneDrive, que deja algunas carpetas en
     solo lectura (y como marcadores, ReparsePoint): shutil.rmtree falla con "Acceso denegado".
     Se quita el atributo y se reintenta; si aun así falla, se usa Remove-Item -Force de
-    PowerShell, que sí las borra.
+    PowerShell, que sí las borra. Si un archivo está ocupado (OneDrive o el antivirus revisándolo),
+    se espera y se reintenta.
     """
-    if not os.path.lexists(path):
-        return
+    for wait in (0, 5, 10, 20):
+        time.sleep(wait)
+        if not os.path.lexists(path):
+            return
+        _try_remove(path)
+    if os.path.lexists(path):
+        raise OSError(f"No se pudo borrar {path}: ciérralo si está abierto y vuelve a intentar.")
+
+
+def _try_remove(path: Path) -> None:
 
     def clear_readonly(func, p, _exc):
         os.chmod(p, stat.S_IWRITE)
@@ -40,21 +49,25 @@ def force_remove(path: Path) -> None:
             os.chmod(path, stat.S_IWRITE)
             path.unlink()
     except OSError:
+        quoted = str(path).replace("'", "''")
         subprocess.run(
             ["powershell", "-NoProfile", "-Command",
-             "Remove-Item -LiteralPath $args[0] -Recurse -Force -Confirm:$false", str(path)],
-            check=True,
+             f"Remove-Item -LiteralPath '{quoted}' -Recurse -Force -Confirm:$false"],
+            capture_output=True,
         )
-    if os.path.lexists(path):
-        raise OSError(f"No se pudo borrar {path}")
 
 
 def build() -> None:
     # El paquete flet no se puede invocar con "python -m flet" (no tiene __main__.py);
-    # hay que llamar al script de consola "flet" que instala pip junto al intérprete.
-    flet_cli = shutil.which("flet") or str(Path(sys.executable).parent / "Scripts" / "flet.exe")
+    # hay que llamar al script de consola "flet" que instala pip junto al intérprete. Siempre el del
+    # .venv del proyecto: con otro Python, PyInstaller mete en el .exe los paquetes que tenga
+    # instalados (pandas, IPython...) aunque la app no los use, y alguna ruta pasa del límite de Windows.
+    flet_cli = ROOT / ".venv" / "Scripts" / "flet.exe"
+    if not flet_cli.exists():
+        sys.exit("ERROR: falta el .venv del proyecto con requirements.txt, flet-cli, pyinstaller y pillow "
+                 "(ver README, 'Empaquetar a ejecutable').")
     command = [
-        flet_cli, "pack", "main.py",
+        str(flet_cli), "pack", "main.py",
         "--name", "GestorFirmasIPS",
         "--icon", "assets/logo1.png",
         # Propiedades del .exe (clic derecho > Propiedades > Detalles).
